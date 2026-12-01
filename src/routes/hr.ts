@@ -336,7 +336,12 @@ async function calculate(month: string): Promise<RunResult> {
       ownerLateDays: late.map((l) => l.date),
     });
     const missingBank = r.bank > 0 && !(e.bankAccount && e.ifsc);
-    if (missingBank) warnings.push(`${e.name}: no bank details, so ₹${r.bank.toLocaleString('en-IN')} cannot go in the bank file`);
+    if (missingBank) {
+      // No account on file: the whole amount is paid in cash this month.
+      warnings.push(`${e.name}: no bank details, so the full ₹${r.net.toLocaleString('en-IN')} is on the cash sheet`);
+      r.cash = r.net;
+      r.bank = r.ganesh = r.stellar = 0;
+    }
     lines.push({
       ...r,
       code: e.code,
@@ -456,10 +461,9 @@ hrRouter.get(
     const rows = [['Code', 'Name', 'Total salary', 'Paid by bank', 'CASH', 'Signature'].map(q).join(',')];
     let total = 0;
     for (const l of run.lines) {
-      const cash = l.cash + (l.missingBank ? l.bank : 0); // no bank details → whole bank part in cash
-      if (cash <= 0) continue;
-      total += cash;
-      rows.push([l.code, l.name, l.net, l.missingBank ? 0 : l.bank, cash, ''].map((v) => q(String(v))).join(','));
+      if (l.cash <= 0) continue;
+      total += l.cash;
+      rows.push([l.code, l.name, l.net, l.bank, l.cash, ''].map((v) => q(String(v))).join(','));
     }
     rows.push(['', 'TOTAL CASH', '', '', String(total), ''].map(q).join(','));
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');

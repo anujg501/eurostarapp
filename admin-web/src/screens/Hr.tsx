@@ -1,0 +1,846 @@
+import { useEffect, useMemo, useState } from 'react';
+import { api, getToken } from '../lib/api';
+
+// ---------------------------------------------------------------------------
+// HR & Payroll (owner only). Staff · Attendance · Holidays · Payroll · Settings
+// ---------------------------------------------------------------------------
+
+interface Employee {
+  id: string;
+  code: string;
+  name: string;
+  salary: number;
+  dutyIn: string;
+  dutyOut: string;
+  penaltyExempt: boolean;
+  active: boolean;
+  machinePin: string | null;
+  mobile: string | null;
+  language: 'en' | 'hi' | 'mr';
+  joinedOn: string | null;
+  bankHolder: string | null;
+  bankAccount: string | null;
+  ifsc: string | null;
+  payLabel: string;
+  notes: string | null;
+}
+interface Cell {
+  times: string[];
+  source: 'machine' | 'manual';
+  note?: string | null;
+}
+interface AttendanceMonth {
+  dates: string[];
+  employees: { id: string; code: string; name: string; dutyIn: string; dutyOut: string }[];
+  cells: Record<string, Record<string, Cell>>;
+}
+interface RunLine {
+  code: string;
+  name: string;
+  salary: number;
+  net: number;
+  bank: number;
+  ganesh: number;
+  stellar: number;
+  cash: number;
+  sundayExtra: number;
+  deduction: number;
+  missingBank: boolean;
+  counts: Record<string, number>;
+}
+interface Run {
+  month: string;
+  status: 'draft' | 'locked';
+  computedAt: string;
+  lockedAt: string | null;
+  lines: RunLine[];
+  totals: Record<string, number>;
+  warnings: string[];
+}
+interface Slip {
+  code: string;
+  name: string;
+  mobile: string | null;
+  lang: string;
+  text: string;
+}
+
+const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
+const errMsg = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong');
+const thisMonth = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+};
+
+// Downloads need the auth header, so fetch → blob → save.
+async function download(path: string, fallbackName: string) {
+  const resp = await fetch(path, { headers: { authorization: `Bearer ${getToken()}` } });
+  if (!resp.ok) {
+    let msg = `Download failed (${resp.status})`;
+    try {
+      const j = await resp.json();
+      msg = j.error + (Array.isArray(j.details) ? `:\n• ${j.details.join('\n• ')}` : '');
+    } catch {
+      /* not JSON */
+    }
+    throw new Error(msg);
+  }
+  const cd = resp.headers.get('content-disposition') || '';
+  const name = /filename="([^"]+)"/.exec(cd)?.[1] || fallbackName;
+  const url = URL.createObjectURL(await resp.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+// Minimal CSV reader (quoted fields, commas, CRLF). First row = headers.
+function parseCsv(text: string): Record<string, string>[] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let f = '';
+  let q = false;
+  const s = text.replace(/^﻿/, '');
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (q) {
+      if (c === '"' && s[i + 1] === '"') {
+        f += '"';
+        i++;
+      } else if (c === '"') q = false;
+      else f += c;
+    } else if (c === '"') q = true;
+    else if (c === ',') {
+      row.push(f);
+      f = '';
+    } else if (c === '\n' || c === '\r') {
+      if (c === '\r' && s[i + 1] === '\n') i++;
+      row.push(f);
+      rows.push(row);
+      row = [];
+      f = '';
+    } else f += c;
+  }
+  if (f || row.length) {
+    row.push(f);
+    rows.push(row);
+  }
+  const [head, ...body] = rows.filter((r) => r.some((x) => x.trim()));
+  if (!head) return [];
+  const keys = head.map((h) => h.trim());
+  return body.map((r) => Object.fromEntries(keys.map((k, i) => [k, (r[i] ?? '').trim()])));
+}
+
+const readFile = (file: File) =>
+  new Promise<string>((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(String(r.result));
+    r.onerror = () => rej(new Error('Could not read the file'));
+    r.readAsText(file);
+  });
+
+type Tab = 'payroll' | 'attendance' | 'staff' | 'holidays' | 'settings';
+
+export function Hr() {
+  const [tab, setTab] = useState<Tab>('payroll');
+  const [month, setMonth] = useState(thisMonth());
+  return (
+    <div className="ad-body">
+      <div className="ad-pagehead ad-head-row">
+        <div>
+          <h2>HR &amp; Payroll</h2>
+          <p className="ad-muted">Staff, attendance and monthly salary. Visible to owners only.</p>
+        </div>
+        <label className="ad-label" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          Month
+          <input className="ad-input" type="month" value={month} onChange={(e) => setMonth(e.target.value)} />
+        </label>
+      </div>
+      <div style={{ display: 'flex', gap: 8, marginBottom: 14, flexWrap: 'wrap' }}>
+        {(
+          [
+            ['payroll', 'Payroll'],
+            ['attendance', 'Attendance'],
+            ['staff', 'Staff'],
+            ['holidays', 'Holidays & owner-late'],
+            ['settings', 'Settings'],
+          ] as [Tab, string][]
+        ).map(([id, l]) => (
+          <button key={id} className={`ad-btn ${tab === id ? 'ad-btn-pri' : 'ad-btn-ghost'}`} onClick={() => setTab(id)}>
+            {l}
+          </button>
+        ))}
+      </div>
+      {tab === 'payroll' && <Payroll month={month} />}
+      {tab === 'attendance' && <Attendance month={month} />}
+      {tab === 'staff' && <Staff />}
+      {tab === 'holidays' && <Holidays />}
+      {tab === 'settings' && <HrSettings />}
+    </div>
+  );
+}
+
+// --- Payroll -------------------------------------------------------------------
+function Payroll({ month }: { month: string }) {
+  const [run, setRun] = useState<Run | null>(null);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [payDate, setPayDate] = useState(() => new Date(Date.now() + 864e5).toISOString().slice(0, 10));
+  const [slips, setSlips] = useState<Slip[] | null>(null);
+
+  const load = async () => {
+    setErr('');
+    setSlips(null);
+    try {
+      setRun(await api.get<Run | null>(`/hr/payroll/${month}`));
+    } catch (e) {
+      setErr(errMsg(e));
+    }
+  };
+  useEffect(() => {
+    void load();
+  }, [month]);
+
+  const act = async (fn: () => Promise<unknown>) => {
+    setBusy(true);
+    setErr('');
+    try {
+      await fn();
+    } catch (e) {
+      setErr(errMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const locked = run?.status === 'locked';
+  return (
+    <div>
+      {err && <div className="ad-error" style={{ whiteSpace: 'pre-wrap' }}>{err}</div>}
+      <div className="ad-card ad-card-pad" style={{ marginBottom: 14 }}>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+          <button
+            className="ad-btn ad-btn-acc"
+            disabled={busy || locked}
+            onClick={() => act(async () => setRun(await api.post<Run>(`/hr/payroll/${month}/calculate`)))}
+          >
+            {run ? '↻ Recalculate' : 'Calculate salary'} for {month}
+          </button>
+          {run && (
+            <span className="ad-pill">
+              {locked ? `🔒 Locked ${run.lockedAt ? new Date(run.lockedAt).toLocaleDateString('en-IN') : ''}` : 'Draft: check, then lock'}
+            </span>
+          )}
+          {run && !locked && (
+            <button
+              className="ad-btn ad-btn-ghost"
+              disabled={busy}
+              onClick={() =>
+                confirm(`Lock ${month}? After locking, attendance and salary for this month can no longer change.`) &&
+                act(async () => setRun(await api.post<Run>(`/hr/payroll/${month}/lock`)))
+              }
+            >
+              🔒 Approve &amp; lock
+            </button>
+          )}
+        </div>
+        {!run && <p className="ad-hint">No payroll calculated for this month yet.</p>}
+      </div>
+
+      {run && (
+        <>
+          <div className="ad-card ad-card-pad" style={{ marginBottom: 14 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(140px,1fr))', gap: 12 }}>
+              {(
+                [
+                  ['Total salary', run.totals.net],
+                  ['Ganesh (bank)', run.totals.ganesh],
+                  ['Stellar (bank)', run.totals.stellar],
+                  ['Cash', run.totals.cash],
+                ] as [string, number][]
+              ).map(([l, v]) => (
+                <div key={l}>
+                  <div className="ad-muted" style={{ fontSize: 12 }}>{l}</div>
+                  <div style={{ fontSize: 20, fontWeight: 700 }}>{inr(v)}</div>
+                </div>
+              ))}
+            </div>
+            {run.warnings.length > 0 && (
+              <div className="ad-error" style={{ marginTop: 12 }}>
+                <b>Check before paying:</b>
+                <ul style={{ margin: '6px 0 0 18px' }}>
+                  {run.warnings.map((w) => (
+                    <li key={w}>{w}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 14 }}>
+              <label className="ad-label" style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                Payment date
+                <input className="ad-input" type="date" value={payDate} onChange={(e) => setPayDate(e.target.value)} />
+              </label>
+              <button className="ad-btn" disabled={busy} onClick={() => act(() => download(`/hr/payroll/${month}/bank/ganesh?date=${payDate}`, 'ganesh.txt'))}>
+                ⬇ ICICI file: Ganesh
+              </button>
+              <button className="ad-btn" disabled={busy} onClick={() => act(() => download(`/hr/payroll/${month}/bank/stellar?date=${payDate}`, 'stellar.txt'))}>
+                ⬇ ICICI file: Stellar
+              </button>
+              <button className="ad-btn" disabled={busy} onClick={() => act(() => download(`/hr/payroll/${month}/cash`, 'cash.csv'))}>
+                ⬇ Cash sheet
+              </button>
+              <button className="ad-btn ad-btn-ghost" disabled={busy} onClick={() => act(async () => setSlips(await api.get<Slip[]>(`/hr/payroll/${month}/slips`)))}>
+                Salary slips
+              </button>
+            </div>
+          </div>
+
+          <div className="ad-card" style={{ overflowX: 'auto', marginBottom: 14 }}>
+            <table className="ad-table">
+              <thead>
+                <tr>
+                  <th>Code</th>
+                  <th>Name</th>
+                  <th>Salary</th>
+                  <th>Present</th>
+                  <th>Absent</th>
+                  <th>Half</th>
+                  <th>Sundays</th>
+                  <th>Late/early cut</th>
+                  <th>Extra</th>
+                  <th>Net</th>
+                  <th>Ganesh</th>
+                  <th>Stellar</th>
+                  <th>Cash</th>
+                </tr>
+              </thead>
+              <tbody>
+                {run.lines.map((l) => (
+                  <tr key={l.code}>
+                    <td>{l.code}</td>
+                    <td>
+                      {l.name}
+                      {l.missingBank && <span className="ad-tag" style={{ marginLeft: 6 }}>no bank</span>}
+                    </td>
+                    <td>{inr(l.salary)}</td>
+                    <td>{l.counts.full + l.counts.short}</td>
+                    <td>{l.counts.absent || ''}</td>
+                    <td>{l.counts.half || ''}</td>
+                    <td>
+                      {l.counts.paidSundays}/{l.counts.sundays}
+                    </td>
+                    <td>{l.counts.chargedLates + l.counts.chargedEarlies || ''}</td>
+                    <td>{l.sundayExtra ? inr(l.sundayExtra) : ''}</td>
+                    <td><b>{inr(l.net)}</b></td>
+                    <td>{inr(l.ganesh)}</td>
+                    <td>{inr(l.stellar)}</td>
+                    <td>{l.cash ? inr(l.cash) : ''}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+
+      {slips && (
+        <div className="ad-card ad-card-pad">
+          <div className="ad-sechead-h" style={{ marginBottom: 8 }}>Salary slips ({slips.length})</div>
+          <p className="ad-hint">Each in the staff member's own language. Use “Copy” to paste into WhatsApp.</p>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(300px,1fr))', gap: 12 }}>
+            {slips.map((s) => (
+              <div key={s.code} className="ad-card ad-card-pad">
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
+                  <b>{s.name}</b>
+                  <button className="ad-btn ad-btn-ghost ad-btn-sm" onClick={() => void navigator.clipboard?.writeText(s.text)}>
+                    Copy
+                  </button>
+                </div>
+                <pre style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', fontSize: 13, margin: 0 }}>{s.text}</pre>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// --- Attendance ------------------------------------------------------------------
+function Attendance({ month }: { month: string }) {
+  const [data, setData] = useState<AttendanceMonth | null>(null);
+  const [err, setErr] = useState('');
+  const [msg, setMsg] = useState('');
+
+  const load = async () => {
+    setErr('');
+    try {
+      setData(await api.get<AttendanceMonth>(`/hr/attendance?month=${month}`));
+    } catch (e) {
+      setErr(errMsg(e));
+    }
+  };
+  useEffect(() => {
+    void load();
+  }, [month]);
+
+  const edit = async (empId: string, name: string, date: string, cell?: Cell) => {
+    const cur = cell ? cell.times.join(' ') : '';
+    const v = prompt(
+      `${name}, ${date}\n\nType IN and OUT times, e.g. 10:32 19:05\n• leave empty = absent\n• type "reset" = use the machine's punches`,
+      cur
+    );
+    if (v === null) return;
+    const t = v.trim().toLowerCase();
+    const times = t === 'reset' ? null : t.split(/[\s,]+/).filter(Boolean).map((x) => x.replace('.', ':'));
+    if (times && times.some((x) => !/^\d{1,2}:\d{2}$/.test(x))) return setErr('Times must look like 10:30');
+    try {
+      await api.put('/hr/attendance', { employeeId: empId, date, times });
+      await load();
+    } catch (e) {
+      setErr(errMsg(e));
+    }
+  };
+
+  const upload = async (file: File) => {
+    setErr('');
+    setMsg('');
+    try {
+      const rows = parseCsv(await readFile(file)).map((r) => ({
+        code: r.code || r.Code || '',
+        date: r.date || r.Date || '',
+        in: (r.in || r.In || '').replace('.', ':'),
+        out: (r.out || r.Out || '').replace('.', ':'),
+      }));
+      const res = await api.post<{ saved: number; unknownCodes: string[] }>('/hr/attendance/import', { rows });
+      setMsg(`Saved ${res.saved} days.${res.unknownCodes.length ? ` Unknown codes: ${res.unknownCodes.join(', ')}` : ''}`);
+      await load();
+    } catch (e) {
+      setErr(errMsg(e));
+    }
+  };
+
+  const isSun = (d: string) => new Date(`${d}T00:00:00`).getDay() === 0;
+  return (
+    <div>
+      {err && <div className="ad-error">{err}</div>}
+      {msg && <div className="ad-reveal">{msg}</div>}
+      <div className="ad-card ad-card-pad" style={{ marginBottom: 14 }}>
+        <p className="ad-hint" style={{ marginTop: 0 }}>
+          Punches from the eSSL machine appear automatically. Click any day to type or correct times by hand (shown in{' '}
+          <b>blue</b>). Or upload a CSV with columns <code>code,date,in,out</code> (date as 2026-12-01, times as 10:30).
+        </p>
+        <input type="file" accept=".csv,text/csv" onChange={(e) => e.target.files?.[0] && void upload(e.target.files[0])} />
+      </div>
+      {data && (
+        <div className="ad-card" style={{ overflowX: 'auto' }}>
+          <table className="ad-table" style={{ fontSize: 11 }}>
+            <thead>
+              <tr>
+                <th style={{ position: 'sticky', left: 0, background: 'var(--paper,#fff)' }}>Staff</th>
+                {data.dates.map((d) => (
+                  <th key={d} style={{ textAlign: 'center', color: isSun(d) ? '#b45309' : undefined }}>
+                    {Number(d.slice(8))}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {data.employees.map((e) => (
+                <tr key={e.id}>
+                  <td style={{ position: 'sticky', left: 0, background: 'var(--paper,#fff)', whiteSpace: 'nowrap' }}>
+                    {e.name}
+                    <div className="ad-muted">
+                      {e.dutyIn}–{e.dutyOut}
+                    </div>
+                  </td>
+                  {data.dates.map((d) => {
+                    const c = data.cells[e.id]?.[d];
+                    const sorted = c ? [...c.times].sort() : [];
+                    const txt = !c ? (isSun(d) ? '' : '—') : sorted.length === 0 ? 'A' : sorted.length === 1 ? sorted[0] : `${sorted[0]}\n${sorted[sorted.length - 1]}`;
+                    return (
+                      <td
+                        key={d}
+                        onClick={() => void edit(e.id, e.name, d, c)}
+                        title="Click to edit"
+                        style={{
+                          cursor: 'pointer',
+                          whiteSpace: 'pre',
+                          textAlign: 'center',
+                          background: isSun(d) ? 'rgba(245,158,11,.08)' : undefined,
+                          color: c?.source === 'manual' ? '#1d4ed8' : txt === 'A' ? '#b91c1c' : undefined,
+                        }}
+                      >
+                        {txt}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// --- Staff -----------------------------------------------------------------------
+const EMPTY: Omit<Employee, 'id'> = {
+  code: '',
+  name: '',
+  salary: 0,
+  dutyIn: '10:30',
+  dutyOut: '19:30',
+  penaltyExempt: false,
+  active: true,
+  machinePin: null,
+  mobile: null,
+  language: 'en',
+  joinedOn: null,
+  bankHolder: null,
+  bankAccount: null,
+  ifsc: null,
+  payLabel: 'SALARY',
+  notes: null,
+};
+
+function Staff() {
+  const [list, setList] = useState<Employee[] | null>(null);
+  const [err, setErr] = useState('');
+  const [msg, setMsg] = useState('');
+  const [editing, setEditing] = useState<(Omit<Employee, 'id'> & { id?: string }) | null>(null);
+
+  const load = async () => {
+    try {
+      setList(await api.get<Employee[]>('/hr/employees'));
+    } catch (e) {
+      setErr(errMsg(e));
+    }
+  };
+  useEffect(() => {
+    void load();
+  }, []);
+
+  const total = useMemo(() => (list ?? []).filter((e) => e.active).reduce((s, e) => s + e.salary, 0), [list]);
+
+  const save = async () => {
+    if (!editing) return;
+    setErr('');
+    const { id, ...body } = editing;
+    const clean = {
+      ...body,
+      salary: Number(body.salary),
+      machinePin: body.machinePin || null,
+      mobile: body.mobile || null,
+      joinedOn: body.joinedOn || null,
+      bankHolder: body.bankHolder || null,
+      bankAccount: body.bankAccount || null,
+      ifsc: body.ifsc ? body.ifsc.toUpperCase() : null,
+      notes: body.notes || null,
+    };
+    try {
+      if (id) await api.put(`/hr/employees/${id}`, clean);
+      else await api.post('/hr/employees', clean);
+      setEditing(null);
+      await load();
+    } catch (e) {
+      setErr(errMsg(e));
+    }
+  };
+
+  const importCsv = async (file: File) => {
+    setErr('');
+    setMsg('');
+    try {
+      const yes = (v: string) => /^(y|yes|true|1)$/i.test(v);
+      const employees = parseCsv(await readFile(file)).map((r) => ({
+        code: r.code,
+        name: r.name,
+        salary: Number(String(r.salary).replace(/[,₹\s]/g, '')),
+        dutyIn: r.dutyIn,
+        dutyOut: r.dutyOut,
+        penaltyExempt: yes(r.penaltyExempt || ''),
+        active: r.active ? yes(r.active) : true,
+        machinePin: r.machinePin || null,
+        mobile: r.mobile || null,
+        language: (['en', 'hi', 'mr'].includes(r.language) ? r.language : 'en') as Employee['language'],
+        joinedOn: r.joinedOn || null,
+        bankHolder: r.bankHolder || null,
+        bankAccount: r.bankAccount || null,
+        ifsc: r.ifsc ? r.ifsc.toUpperCase() : null,
+        payLabel: r.payLabel || 'SALARY',
+        notes: r.notes || null,
+      }));
+      const res = await api.post<{ created: number; updated: number }>('/hr/employees/import', { employees });
+      setMsg(`Imported: ${res.created} new, ${res.updated} updated.`);
+      await load();
+    } catch (e) {
+      setErr(errMsg(e));
+    }
+  };
+
+  const f = (k: keyof Omit<Employee, 'id'>, label: string, type = 'text', width = 160) =>
+    editing && (
+      <label className="ad-label" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+        {label}
+        <input
+          className="ad-input"
+          style={{ width }}
+          type={type}
+          value={String(editing[k] ?? '')}
+          onChange={(e) => setEditing({ ...editing, [k]: type === 'number' ? Number(e.target.value) : e.target.value })}
+        />
+      </label>
+    );
+
+  return (
+    <div>
+      {err && <div className="ad-error">{err}</div>}
+      {msg && <div className="ad-reveal">{msg}</div>}
+      <div className="ad-card ad-card-pad" style={{ marginBottom: 14, display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+        <button className="ad-btn ad-btn-acc" onClick={() => setEditing({ ...EMPTY })}>
+          ＋ Add staff
+        </button>
+        <label className="ad-btn ad-btn-ghost" style={{ cursor: 'pointer' }}>
+          ⬆ Import staff CSV
+          <input type="file" accept=".csv,text/csv" hidden onChange={(e) => e.target.files?.[0] && void importCsv(e.target.files[0])} />
+        </label>
+        <span className="ad-muted">
+          {(list ?? []).filter((e) => e.active).length} active · monthly salary {inr(total)}
+        </span>
+      </div>
+
+      {editing && (
+        <div className="ad-card ad-card-pad" style={{ marginBottom: 14 }}>
+          <div className="ad-sechead-h" style={{ marginBottom: 10 }}>{editing.id ? `Edit ${editing.name}` : 'New staff member'}</div>
+          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+            {f('code', 'Code', 'text', 80)}
+            {f('name', 'Name', 'text', 200)}
+            {f('salary', 'Monthly salary ₹', 'number', 120)}
+            {f('dutyIn', 'Duty in (24h)', 'text', 80)}
+            {f('dutyOut', 'Duty out (24h)', 'text', 80)}
+            {f('machinePin', 'eSSL machine ID', 'text', 100)}
+            {f('mobile', 'Mobile', 'text', 130)}
+            <label className="ad-label" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              Language
+              <select className="ad-input" value={editing.language} onChange={(e) => setEditing({ ...editing, language: e.target.value as Employee['language'] })}>
+                <option value="en">English</option>
+                <option value="hi">हिंदी</option>
+                <option value="mr">मराठी</option>
+              </select>
+            </label>
+            {f('joinedOn', 'Joined on', 'date', 150)}
+            {f('bankHolder', 'Bank account name', 'text', 220)}
+            {f('bankAccount', 'Account number', 'text', 180)}
+            {f('ifsc', 'IFSC', 'text', 130)}
+            {f('payLabel', 'Bank remark word', 'text', 110)}
+          </div>
+          <div style={{ display: 'flex', gap: 16, marginTop: 10 }}>
+            <label>
+              <input type="checkbox" checked={editing.penaltyExempt} onChange={(e) => setEditing({ ...editing, penaltyExempt: e.target.checked })} /> No late/early cuts
+              (off-site work)
+            </label>
+            <label>
+              <input type="checkbox" checked={editing.active} onChange={(e) => setEditing({ ...editing, active: e.target.checked })} /> Active
+            </label>
+          </div>
+          <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+            <button className="ad-btn ad-btn-pri" onClick={() => void save()}>
+              Save
+            </button>
+            <button className="ad-btn ad-btn-ghost" onClick={() => setEditing(null)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="ad-card" style={{ overflowX: 'auto' }}>
+        <table className="ad-table">
+          <thead>
+            <tr>
+              <th>Code</th>
+              <th>Name</th>
+              <th>Salary</th>
+              <th>Duty</th>
+              <th>Machine ID</th>
+              <th>Mobile</th>
+              <th>Bank</th>
+              <th>Lang</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {(list ?? []).map((e) => (
+              <tr key={e.id} style={{ opacity: e.active ? 1 : 0.45 }}>
+                <td>{e.code}</td>
+                <td>
+                  {e.name}
+                  {e.penaltyExempt && <span className="ad-tag" style={{ marginLeft: 6 }}>exempt</span>}
+                </td>
+                <td>{inr(e.salary)}</td>
+                <td>
+                  {e.dutyIn}–{e.dutyOut}
+                </td>
+                <td>{e.machinePin || <span className="ad-muted">—</span>}</td>
+                <td>{e.mobile || <span className="ad-muted">—</span>}</td>
+                <td>
+                  {e.bankAccount ? (
+                    `${e.ifsc} ·••${e.bankAccount.slice(-4)}`
+                  ) : (
+                    <span className="ad-tag">missing</span>
+                  )}
+                </td>
+                <td>{e.language}</td>
+                <td>
+                  <button className="ad-btn ad-btn-ghost ad-btn-sm" onClick={() => setEditing({ ...e })}>
+                    Edit
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+// --- Holidays & owner-late days ------------------------------------------------
+function Holidays() {
+  const [hol, setHol] = useState<{ date: string; name: string }[]>([]);
+  const [late, setLate] = useState<{ date: string; owner: string | null }[]>([]);
+  const [err, setErr] = useState('');
+  const [hDate, setHDate] = useState('');
+  const [hName, setHName] = useState('');
+  const [lDate, setLDate] = useState('');
+  const [lOwner, setLOwner] = useState('');
+
+  const load = async () => {
+    try {
+      setHol(await api.get('/hr/holidays'));
+      setLate(await api.get('/hr/owner-late'));
+    } catch (e) {
+      setErr(errMsg(e));
+    }
+  };
+  useEffect(() => {
+    void load();
+  }, []);
+  const run = async (fn: () => Promise<unknown>) => {
+    setErr('');
+    try {
+      await fn();
+      await load();
+    } catch (e) {
+      setErr(errMsg(e));
+    }
+  };
+
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(320px,1fr))', gap: 14 }}>
+      {err && <div className="ad-error" style={{ gridColumn: '1/-1' }}>{err}</div>}
+      <div className="ad-card ad-card-pad">
+        <div className="ad-sechead-h">Holidays (paid)</div>
+        <div style={{ display: 'flex', gap: 6, margin: '10px 0', flexWrap: 'wrap' }}>
+          <input className="ad-input" type="date" value={hDate} onChange={(e) => setHDate(e.target.value)} />
+          <input className="ad-input" placeholder="Name, e.g. Diwali" value={hName} onChange={(e) => setHName(e.target.value)} />
+          <button className="ad-btn ad-btn-pri" onClick={() => run(() => api.post('/hr/holidays', { date: hDate, name: hName }))}>
+            Add
+          </button>
+        </div>
+        <table className="ad-table">
+          <tbody>
+            {hol.map((h) => (
+              <tr key={h.date}>
+                <td>{new Date(`${h.date}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}</td>
+                <td>{h.name}</td>
+                <td>
+                  <button className="ad-btn ad-btn-ghost ad-btn-sm ad-danger" onClick={() => confirm(`Remove ${h.name}?`) && run(() => api.del(`/hr/holidays/${h.date}`))}>
+                    Remove
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="ad-card ad-card-pad">
+        <div className="ad-sechead-h">Owner-late days</div>
+        <p className="ad-hint">On these days nobody is cut for coming late (early leaving still counts).</p>
+        <div style={{ display: 'flex', gap: 6, margin: '10px 0', flexWrap: 'wrap' }}>
+          <input className="ad-input" type="date" value={lDate} onChange={(e) => setLDate(e.target.value)} />
+          <select className="ad-input" value={lOwner} onChange={(e) => setLOwner(e.target.value)}>
+            <option value="">Owner…</option>
+            {['Anuj', 'Arun', 'Rajesh', 'Ashok', 'Yugal'].map((o) => (
+              <option key={o}>{o}</option>
+            ))}
+          </select>
+          <button className="ad-btn ad-btn-pri" onClick={() => run(() => api.post('/hr/owner-late', { date: lDate, owner: lOwner || undefined }))}>
+            Add
+          </button>
+        </div>
+        <table className="ad-table">
+          <tbody>
+            {late.map((l) => (
+              <tr key={l.date}>
+                <td>{new Date(`${l.date}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}</td>
+                <td>{l.owner}</td>
+                <td>
+                  <button className="ad-btn ad-btn-ghost ad-btn-sm ad-danger" onClick={() => run(() => api.del(`/hr/owner-late/${l.date}`))}>
+                    Remove
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+// --- Settings ----------------------------------------------------------------------
+function HrSettings() {
+  const [s, setS] = useState<{ ganeshAccount: string; stellarAccount: string; contact: string } | null>(null);
+  const [err, setErr] = useState('');
+  const [saved, setSaved] = useState(false);
+  useEffect(() => {
+    api.get<{ ganeshAccount: string; stellarAccount: string; contact: string }>('/hr/settings').then(setS, (e) => setErr(errMsg(e)));
+  }, []);
+  if (!s) return err ? <div className="ad-error">{err}</div> : null;
+  const save = async () => {
+    setErr('');
+    setSaved(false);
+    try {
+      setS(await api.put('/hr/settings', s));
+      setSaved(true);
+    } catch (e) {
+      setErr(errMsg(e));
+    }
+  };
+  return (
+    <div className="ad-card ad-card-pad" style={{ maxWidth: 520 }}>
+      {err && <div className="ad-error">{err}</div>}
+      {saved && <div className="ad-reveal">Saved.</div>}
+      {(
+        [
+          ['ganeshAccount', 'Ganesh: ICICI account paying salaries (12 digits)'],
+          ['stellarAccount', 'Stellar: ICICI account paying salaries (12 digits)'],
+          ['contact', 'Number staff call with salary questions'],
+        ] as [keyof typeof s, string][]
+      ).map(([k, l]) => (
+        <label key={k} className="ad-label" style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 12 }}>
+          {l}
+          <input className="ad-input" value={s[k]} onChange={(e) => setS({ ...s, [k]: e.target.value.trim() })} />
+        </label>
+      ))}
+      <p className="ad-hint">Split: Ganesh 75% · Stellar 25% of each person's bank amount. Bank cap ₹25,000 per person, the rest in cash.</p>
+      <button className="ad-btn ad-btn-pri" onClick={() => void save()}>
+        Save
+      </button>
+    </div>
+  );
+}

@@ -14,7 +14,21 @@ import { Marketing } from './screens/Marketing';
 import { AddCategory } from './screens/AddCategory';
 import { Pricing } from './screens/Pricing';
 import { PredrilledImages } from './screens/PredrilledImages';
+import { Hr } from './screens/Hr';
 import { TweaksPanel } from './TweaksPanel';
+
+// Owner (admin role) only: read the role from the signed-in token. The server
+// enforces this too; hiding the menu just keeps office staff from a 403.
+function isOwner(): boolean {
+  try {
+    const part = getToken().split('.')[1];
+    if (!part) return false;
+    const json = JSON.parse(atob(part.replace(/-/g, '+').replace(/_/g, '/')));
+    return json.role === 'admin';
+  } catch {
+    return false;
+  }
+}
 
 type ScreenId =
   | 'dashboard'
@@ -32,7 +46,8 @@ type ScreenId =
   | 'repbroadcast'
   | 'users'
   | 'content'
-  | 'settings';
+  | 'settings'
+  | 'hr';
 
 // The original panel's sidebar: one flat list under a single group label.
 const NAV: { id: ScreenId; label: string }[] = [
@@ -71,6 +86,7 @@ const TITLES: Record<ScreenId, string> = {
   users: 'Users & access',
   content: 'Content',
   settings: 'Settings',
+  hr: 'HR & Payroll',
 };
 
 export function App() {
@@ -179,7 +195,7 @@ export function App() {
 
         <nav className="ad-nav">
           <div className="ad-nav-label">Sales App Admin</div>
-          {NAV.map((n) => (
+          {(isOwner() ? [...NAV, { id: 'hr' as ScreenId, label: 'HR & Payroll' }] : NAV).map((n) => (
             <button
               key={n.id}
               className={`ad-nav-item ${screen === n.id ? 'active' : ''}`}
@@ -229,6 +245,7 @@ export function App() {
         {screen === 'users' && <Users />}
         {screen === 'content' && <Content />}
         {screen === 'settings' && <Settings />}
+        {screen === 'hr' && isOwner() && <Hr />}
       </main>
 
       <TweaksPanel />

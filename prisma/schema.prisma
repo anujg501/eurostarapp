@@ -688,3 +688,68 @@ model BioUser {
 
   @@unique([deviceSn, pin])
 }
+
+// ---------------------------------------------------------------------------
+// HR — STAFF, HOLIDAYS, ATTENDANCE, PAYROLL
+// Salaries and bank details: admin (owner) role only. Never in the repo.
+// ---------------------------------------------------------------------------
+
+model HrEmployee {
+  id            String   @id @default(cuid())
+  code          String   @unique // E001…
+  name          String
+  salary        Int // monthly ₹
+  dutyIn        String // "10:30"
+  dutyOut       String // "20:00"
+  penaltyExempt Boolean  @default(false)
+  active        Boolean  @default(true)
+  machinePin    String? // User ID on the eSSL machine
+  mobile        String?
+  language      String   @default("en") // en | hi | mr
+  joinedOn      String? // YYYY-MM-DD
+  bankHolder    String? // name on the bank account
+  bankAccount   String?
+  ifsc          String?
+  payLabel      String   @default("SALARY") // remark word on the bank file
+  notes         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model HrHoliday {
+  date      String   @id // YYYY-MM-DD
+  name      String
+  createdAt DateTime @default(now())
+}
+
+// A day an owner messaged "late today": nobody's late arrival is charged.
+model HrOwnerLateDay {
+  date      String   @id // YYYY-MM-DD
+  owner     String?
+  createdAt DateTime @default(now())
+}
+
+// Hand-entered / uploaded in-out times. When present for a day they replace
+// that day's machine punches (used before eSSL is connected, and to correct).
+model HrManualPunch {
+  id         String   @id @default(cuid())
+  employeeId String
+  date       String // YYYY-MM-DD
+  times      String // JSON array of "HH:MM", [] = marked absent
+  note       String?
+  updatedAt  DateTime @updatedAt
+
+  @@unique([employeeId, date])
+  @@index([date])
+}
+
+// One month's payroll. Locked once approved: never recalculated after.
+model HrPayrollRun {
+  month     String    @id // YYYY-MM
+  status    String    @default("draft") // draft | locked
+  result    String // JSON: per-employee results + totals
+  lockedAt  DateTime?
+  lockedBy  String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+}

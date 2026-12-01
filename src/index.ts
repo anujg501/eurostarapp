@@ -26,6 +26,7 @@ import { adminRouter } from './routes/admin';
 import { cleanupRouter } from './routes/cleanup';
 import { usersRouter } from './routes/users';
 import { iclockRouter, hrBiometricRouter } from './routes/iclock';
+import { hrRouter } from './routes/hr';
 import { liftBuiltinCatalogOverlays } from './services/catalogOverlays';
 
 const app = express();
@@ -82,6 +83,7 @@ app.use('/franchise', franchiseRouter);
 app.use('/leads', leadsRouter);
 app.use('/announcements', announcementsRouter);
 app.use('/hr/biometric', hrBiometricRouter);
+app.use('/hr', hrRouter);
 app.use('/candidates', candidatesRouter);
 app.use('/modules', modulesRouter);
 app.use('/questions', questionsRouter);

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { api, getToken } from '../lib/api';
 
 // ---------------------------------------------------------------------------
@@ -140,7 +140,7 @@ const readFile = (file: File) =>
     r.readAsText(file);
   });
 
-type Tab = 'payroll' | 'attendance' | 'staff' | 'holidays' | 'settings';
+type Tab = 'payroll' | 'attendance' | 'staff' | 'kyc' | 'holidays' | 'whatsapp' | 'settings';
 
 export function Hr() {
   const [tab, setTab] = useState<Tab>('payroll');
@@ -163,7 +163,9 @@ export function Hr() {
             ['payroll', 'Payroll'],
             ['attendance', 'Attendance'],
             ['staff', 'Staff'],
+            ['kyc', 'KYC'],
             ['holidays', 'Holidays & owner-late'],
+            ['whatsapp', 'WhatsApp'],
             ['settings', 'Settings'],
           ] as [Tab, string][]
         ).map(([id, l]) => (
@@ -175,7 +177,9 @@ export function Hr() {
       {tab === 'payroll' && <Payroll month={month} />}
       {tab === 'attendance' && <Attendance month={month} />}
       {tab === 'staff' && <Staff />}
+      {tab === 'kyc' && <Kyc />}
       {tab === 'holidays' && <Holidays />}
+      {tab === 'whatsapp' && <WhatsApp />}
       {tab === 'settings' && <HrSettings />}
     </div>
   );
@@ -293,6 +297,22 @@ function Payroll({ month }: { month: string }) {
               <button className="ad-btn ad-btn-ghost" disabled={busy} onClick={() => act(async () => setSlips(await api.get<Slip[]>(`/hr/payroll/${month}/slips`)))}>
                 Salary slips
               </button>
+              {locked && (
+                <button
+                  className="ad-btn ad-btn-acc"
+                  disabled={busy}
+                  onClick={() =>
+                    confirm(`Send ${month} salary slips to all staff on WhatsApp?`) &&
+                    act(async () => {
+                      const r = await api.post<{ name: string; ok: boolean; error?: string }[]>(`/hr/payroll/${month}/send-slips`);
+                      const bad = r.filter((x) => !x.ok);
+                      alert(`Sent to ${r.length - bad.length} staff.${bad.length ? `\nNot sent:\n${bad.map((b) => `• ${b.name}: ${b.error}`).join('\n')}` : ''}\n\nEach person gets a short message; their full slip is sent when they reply.`);
+                    })
+                  }
+                >
+                  📲 Send slips on WhatsApp
+                </button>
+              )}
             </div>
           </div>
 
@@ -841,6 +861,354 @@ function HrSettings() {
       <button className="ad-btn ad-btn-pri" onClick={() => void save()}>
         Save
       </button>
+    </div>
+  );
+}
+
+// --- KYC -----------------------------------------------------------------------
+interface KycRow {
+  employeeId: string;
+  code: string;
+  name: string;
+  mobile: string | null;
+  bankHolder: string | null;
+  bankAccount: string | null;
+  ifsc: string | null;
+  step: string;
+  language: string | null;
+  selfieDocId: string | null;
+  idDocId: string | null;
+  chequeDocId: string | null;
+  rulesAcceptedAt: string | null;
+  verifiedAt: string | null;
+}
+const STEP_LABEL: Record<string, string> = {
+  'not started': 'Not started',
+  lang: 'Choosing language',
+  selfie: 'Waiting: photo',
+  id: 'Waiting: Aadhaar/PAN',
+  cheque: 'Waiting: cheque',
+  rules: 'Waiting: I ACCEPT',
+  done: 'Complete',
+};
+
+function DocImg({ id, label }: { id: string | null; label: string }) {
+  const [url, setUrl] = useState('');
+  useEffect(() => {
+    if (!id) return;
+    let u = '';
+    fetch(`/hr/whatsapp/doc/${id}`, { headers: { authorization: `Bearer ${getToken()}` } })
+      .then((r) => (r.ok ? r.blob() : null))
+      .then((b) => {
+        if (b) {
+          u = URL.createObjectURL(b);
+          setUrl(u);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      if (u) URL.revokeObjectURL(u);
+    };
+  }, [id]);
+  if (!id) return <div className="ad-muted" style={{ width: 160, fontSize: 12 }}>{label}: —</div>;
+  return (
+    <a href={url || undefined} target="_blank" rel="noreferrer" style={{ display: 'block', width: 160 }}>
+      <div className="ad-muted" style={{ fontSize: 12 }}>{label}</div>
+      {url ? <img src={url} alt={label} style={{ width: 160, height: 120, objectFit: 'cover', borderRadius: 6 }} /> : '…'}
+    </a>
+  );
+}
+
+function Kyc() {
+  const [rows, setRows] = useState<KycRow[] | null>(null);
+  const [err, setErr] = useState('');
+  const [open, setOpen] = useState<string>('');
+  const [bank, setBank] = useState<{ bankHolder: string; bankAccount: string; ifsc: string }>({ bankHolder: '', bankAccount: '', ifsc: '' });
+  const [sel, setSel] = useState<Record<string, boolean>>({});
+
+  const load = async () => {
+    try {
+      setRows(await api.get<KycRow[]>('/hr/whatsapp/kyc'));
+    } catch (e) {
+      setErr(errMsg(e));
+    }
+  };
+  useEffect(() => {
+    void load();
+  }, []);
+
+  const run = async (fn: () => Promise<unknown>) => {
+    setErr('');
+    try {
+      await fn();
+      await load();
+    } catch (e) {
+      setErr(errMsg(e));
+    }
+  };
+
+  const invite = () =>
+    run(async () => {
+      const ids = Object.keys(sel).filter((k) => sel[k]);
+      if (!ids.length) throw new Error('Tick the staff to invite first');
+      const r = await api.post<{ name: string; ok: boolean; error?: string }[]>('/hr/whatsapp/invite', { employeeIds: ids });
+      const bad = r.filter((x) => !x.ok);
+      alert(`Invited ${r.length - bad.length}.${bad.length ? `\nNot sent:\n${bad.map((b) => `• ${b.name}: ${b.error}`).join('\n')}` : ''}`);
+      setSel({});
+    });
+
+  const done = (rows ?? []).filter((r) => r.step === 'done').length;
+  return (
+    <div>
+      {err && <div className="ad-error" style={{ whiteSpace: 'pre-wrap' }}>{err}</div>}
+      <div className="ad-card ad-card-pad" style={{ marginBottom: 14, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+        <button className="ad-btn ad-btn-acc" onClick={() => void invite()}>
+          📲 Invite ticked staff on WhatsApp
+        </button>
+        <button className="ad-btn ad-btn-ghost" onClick={() => setSel(Object.fromEntries((rows ?? []).filter((r) => r.step !== 'done').map((r) => [r.employeeId, true])))}>
+          Tick everyone not complete
+        </button>
+        <span className="ad-muted">
+          {done} of {(rows ?? []).length} complete
+        </span>
+      </div>
+      <div className="ad-card" style={{ overflowX: 'auto' }}>
+        <table className="ad-table">
+          <thead>
+            <tr>
+              <th></th>
+              <th>Name</th>
+              <th>Mobile</th>
+              <th>Status</th>
+              <th>Rules accepted</th>
+              <th>Checked</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {(rows ?? []).map((r) => (
+              <Fragment key={r.employeeId}>
+                <tr>
+                  <td>
+                    <input type="checkbox" checked={!!sel[r.employeeId]} onChange={(e) => setSel({ ...sel, [r.employeeId]: e.target.checked })} />
+                  </td>
+                  <td>{r.name}</td>
+                  <td>{r.mobile || <span className="ad-tag">no mobile</span>}</td>
+                  <td>{STEP_LABEL[r.step] ?? r.step}</td>
+                  <td>{r.rulesAcceptedAt ? new Date(r.rulesAcceptedAt).toLocaleString('en-IN') : ''}</td>
+                  <td>{r.verifiedAt ? '✅' : ''}</td>
+                  <td>
+                    {(r.selfieDocId || r.idDocId || r.chequeDocId) && (
+                      <button
+                        className="ad-btn ad-btn-ghost ad-btn-sm"
+                        onClick={() => {
+                          setOpen(open === r.employeeId ? '' : r.employeeId);
+                          setBank({ bankHolder: r.bankHolder || '', bankAccount: r.bankAccount || '', ifsc: r.ifsc || '' });
+                        }}
+                      >
+                        {open === r.employeeId ? 'Close' : 'Review'}
+                      </button>
+                    )}
+                  </td>
+                </tr>
+                {open === r.employeeId && (
+                  <tr>
+                    <td colSpan={7}>
+                      <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'flex-start', padding: '8px 0' }}>
+                        <DocImg id={r.selfieDocId} label="Photo" />
+                        <DocImg id={r.idDocId} label="Aadhaar / PAN" />
+                        <DocImg id={r.chequeDocId} label="Cheque" />
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          <b>Bank details (copy from the cheque)</b>
+                          <input className="ad-input" placeholder="Name on account" value={bank.bankHolder} onChange={(e) => setBank({ ...bank, bankHolder: e.target.value })} />
+                          <input className="ad-input" placeholder="Account number" value={bank.bankAccount} onChange={(e) => setBank({ ...bank, bankAccount: e.target.value.replace(/\s/g, '') })} />
+                          <input className="ad-input" placeholder="IFSC" value={bank.ifsc} onChange={(e) => setBank({ ...bank, ifsc: e.target.value.toUpperCase().trim() })} />
+                          <div style={{ display: 'flex', gap: 6 }}>
+                            <button
+                              className="ad-btn ad-btn-pri"
+                              onClick={() =>
+                                run(async () => {
+                                  await api.put(`/hr/employees/${r.employeeId}`, {
+                                    bankHolder: bank.bankHolder || null,
+                                    bankAccount: bank.bankAccount || null,
+                                    ifsc: bank.ifsc || null,
+                                  });
+                                  await api.post(`/hr/whatsapp/kyc/${r.employeeId}/verify`, {});
+                                  setOpen('');
+                                })
+                              }
+                            >
+                              Save &amp; mark checked
+                            </button>
+                            <button
+                              className="ad-btn ad-btn-ghost"
+                              onClick={() => confirm(`Ask ${r.name} to send the photos again?`) && run(() => api.post(`/hr/whatsapp/kyc/${r.employeeId}/restart`, {}))}
+                            >
+                              Ask again
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+// --- WhatsApp settings & message log -------------------------------------------------
+interface WaView {
+  phoneNumberId: string;
+  hasAccessToken: boolean;
+  hasAppSecret: boolean;
+  verifyToken: string;
+  graphVersion: string;
+  templateInvite: string;
+  templateSlip: string;
+  templateLang: string;
+  owners: { name: string; mobile: string; canInstruct: boolean }[];
+}
+interface WaMsg {
+  id: string;
+  direction: 'in' | 'out';
+  phone: string;
+  who: string | null;
+  kind: string;
+  body: string | null;
+  status: string | null;
+  error: string | null;
+  createdAt: string;
+}
+
+function WhatsApp() {
+  const [s, setS] = useState<WaView | null>(null);
+  const [token, setTokenVal] = useState('');
+  const [secret, setSecret] = useState('');
+  const [ownersText, setOwnersText] = useState('');
+  const [msgs, setMsgs] = useState<WaMsg[]>([]);
+  const [err, setErr] = useState('');
+  const [saved, setSaved] = useState(false);
+
+  const load = async () => {
+    try {
+      const v = await api.get<WaView>('/hr/whatsapp/settings');
+      setS(v);
+      setOwnersText(v.owners.map((o) => `${o.name}, ${o.mobile}, ${o.canInstruct ? 'Y' : 'N'}`).join('\n'));
+      setMsgs(await api.get<WaMsg[]>('/hr/whatsapp/messages'));
+    } catch (e) {
+      setErr(errMsg(e));
+    }
+  };
+  useEffect(() => {
+    void load();
+  }, []);
+  if (!s) return err ? <div className="ad-error">{err}</div> : null;
+
+  const save = async () => {
+    setErr('');
+    setSaved(false);
+    try {
+      const owners = ownersText
+        .split('\n')
+        .map((l) => l.split(',').map((x) => x.trim()))
+        .filter((p) => p[0] && p[1])
+        .map((p) => ({ name: p[0], mobile: p[1], canInstruct: /^y/i.test(p[2] || '') }));
+      const v = await api.put<WaView>('/hr/whatsapp/settings', {
+        phoneNumberId: s.phoneNumberId,
+        templateInvite: s.templateInvite,
+        templateSlip: s.templateSlip,
+        templateLang: s.templateLang,
+        graphVersion: s.graphVersion,
+        owners,
+        ...(token ? { accessToken: token } : {}),
+        ...(secret ? { appSecret: secret } : {}),
+      });
+      setS(v);
+      setTokenVal('');
+      setSecret('');
+      setSaved(true);
+    } catch (e) {
+      setErr(errMsg(e));
+    }
+  };
+
+  const field = (k: keyof WaView, label: string) => (
+    <label className="ad-label" style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 10 }}>
+      {label}
+      <input className="ad-input" value={String(s[k] ?? '')} onChange={(e) => setS({ ...s, [k]: e.target.value.trim() })} />
+    </label>
+  );
+  const webhookUrl = `${location.origin}/whatsapp/webhook`;
+
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(380px,1fr))', gap: 14 }}>
+      <div className="ad-card ad-card-pad">
+        {err && <div className="ad-error">{err}</div>}
+        {saved && <div className="ad-reveal">Saved.</div>}
+        <div className="ad-sechead-h" style={{ marginBottom: 10 }}>Connection</div>
+        {field('phoneNumberId', 'Phone number ID (from WhatsApp Manager → Phone numbers)')}
+        <label className="ad-label" style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 10 }}>
+          Access token {s.hasAccessToken ? '✅ saved (type a new one only to replace it)' : '— not set'}
+          <input className="ad-input" type="password" autoComplete="off" value={token} onChange={(e) => setTokenVal(e.target.value)} />
+        </label>
+        <label className="ad-label" style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 10 }}>
+          App secret {s.hasAppSecret ? '✅ saved' : '— not set'}
+          <input className="ad-input" type="password" autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)} />
+        </label>
+        <div className="ad-hint" style={{ marginBottom: 10 }}>
+          In the Meta app's WhatsApp → Configuration, set:
+          <br />
+          Callback URL: <code>{webhookUrl}</code>
+          <br />
+          Verify token: <code>{s.verifyToken}</code>
+          <br />
+          and subscribe to <b>messages</b>.
+        </div>
+        {field('templateInvite', 'KYC invite template name')}
+        {field('templateSlip', 'Salary slip template name')}
+        {field('templateLang', 'Template language code')}
+        <label className="ad-label" style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 10 }}>
+          Owners: one per line as “Name, mobile, Y/N” (Y = may declare holidays)
+          <textarea className="ad-input" rows={5} value={ownersText} onChange={(e) => setOwnersText(e.target.value)} />
+        </label>
+        <button className="ad-btn ad-btn-pri" onClick={() => void save()}>
+          Save
+        </button>
+      </div>
+      <div className="ad-card ad-card-pad" style={{ maxHeight: 720, overflowY: 'auto' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div className="ad-sechead-h">Messages (latest 300)</div>
+          <button className="ad-btn ad-btn-ghost ad-btn-sm" onClick={() => void load()}>
+            ↻ Refresh
+          </button>
+        </div>
+        {msgs.map((m) => (
+          <div key={m.id} style={{ display: 'flex', justifyContent: m.direction === 'in' ? 'flex-start' : 'flex-end', margin: '8px 0' }}>
+            <div
+              style={{
+                maxWidth: '85%',
+                padding: '6px 10px',
+                borderRadius: 8,
+                background: m.direction === 'in' ? 'var(--paper-2,#f3f4f6)' : '#dcfce7',
+                whiteSpace: 'pre-wrap',
+                fontSize: 13,
+              }}
+            >
+              <div className="ad-muted" style={{ fontSize: 11 }}>
+                {m.direction === 'in' ? '⬅' : '➡'} {m.who || m.phone} · {new Date(m.createdAt).toLocaleString('en-IN')}
+                {m.status && m.direction === 'out' ? ` · ${m.status}` : ''}
+              </div>
+              {m.body}
+              {m.error && <div style={{ color: '#b91c1c', fontSize: 12 }}>⚠ {m.error}</div>}
+            </div>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

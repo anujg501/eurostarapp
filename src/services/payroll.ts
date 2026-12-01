@@ -23,6 +23,8 @@
 //    single punch (forgot IN or OUT) counts as half: ½ day extra.
 //    A full Sunday worked also counts as a day worked for the 6-day blocks
 //    (a holiday already counts, so working it does not count twice).
+//  • New joiner: days before the joining date are not paid (no Sundays,
+//    holidays or absences before joining); full attendance counts from then.
 //  • Net is rounded to the rupee. Bank ≤ ₹25,000, the rest cash.
 //    Bank split: Stellar = 25% (rounded), Ganesh = the rest.
 // ---------------------------------------------------------------------------
@@ -56,6 +58,7 @@ export interface PayrollEmployee {
   dutyIn: string; // "10:30" (24h)
   dutyOut: string; // "20:00" (24h)
   penaltyExempt?: boolean;
+  joinedOn?: string | null; // YYYY-MM-DD; days before this are not paid
 }
 
 export interface PayrollInput {
@@ -68,7 +71,7 @@ export interface PayrollInput {
   rules?: Partial<PayrollRules>;
 }
 
-export type DayKind = 'sunday' | 'holiday' | 'absent' | 'half' | 'full' | 'short';
+export type DayKind = 'sunday' | 'holiday' | 'absent' | 'half' | 'full' | 'short' | 'notjoined';
 
 export interface DayLine {
   date: string;
@@ -153,7 +156,12 @@ export function computePayroll(input: PayrollInput): PayrollResult {
   let chargedEarlies = 0;
   const days: DayLine[] = [];
 
+  const joined = e.joinedOn && /^\d{4}-\d{2}-\d{2}$/.test(e.joinedOn) ? e.joinedOn : null;
   for (const date of dates) {
+    if (joined && date < joined) {
+      days.push({ date, kind: 'notjoined', paidFraction: 0 });
+      continue;
+    }
     if (isSunday(date) || holidays.has(date)) {
       const st = (input.punches[date] || []).map(toMin).sort((a, b) => a - b);
       const span = st.length ? st[st.length - 1] - st[0] : 0;
@@ -239,7 +247,7 @@ export function computePayroll(input: PayrollInput): PayrollResult {
   const absent = count('absent');
   const hol = count('holiday');
   const sundays = count('sunday');
-  const workingDays = dates.length - sundays - hol;
+  const workingDays = dates.length - sundays - hol - count('notjoined');
   const fullAttendance = absent === 0 && half === 0;
   const fullSundaysWorked = days.filter((d) => d.kind === 'sunday' && d.extraFraction === 1).length;
   const blocks = Math.floor((full + short + hol + fullSundaysWorked) / r.sundayBlockDays);

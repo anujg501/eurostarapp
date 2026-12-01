@@ -330,7 +330,7 @@ async function calculate(month: string): Promise<RunResult> {
     if (!Object.keys(punches).length) warnings.push(`${e.name}: no attendance at all this month`);
     const r = computePayroll({
       month,
-      employee: { id: e.id, name: e.name, salary: e.salary, dutyIn: e.dutyIn, dutyOut: e.dutyOut, penaltyExempt: e.penaltyExempt },
+      employee: { id: e.id, name: e.name, salary: e.salary, dutyIn: e.dutyIn, dutyOut: e.dutyOut, penaltyExempt: e.penaltyExempt, joinedOn: e.joinedOn },
       punches,
       holidays: hol.map((h) => h.date),
       ownerLateDays: late.map((l) => l.date),

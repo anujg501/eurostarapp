@@ -180,3 +180,16 @@ test('working on a holiday earns a full extra day', () => {
   assert.equal(r.sundayExtra, 1000);
   assert.equal(r.net, 32000);
 });
+
+test('a mid-month joiner is paid from the joining date only', () => {
+  const r = computePayroll({
+    month: '2026-12', employee: emp({ salary: 31000, joinedOn: '2026-12-14' }),
+    punches: month('2026-12'),
+  });
+  // 14–31 Dec: 16 working days present, Sundays 20 & 27 → full attendance → 2 paid
+  assert.equal(r.counts.sundays, 2);
+  assert.equal(r.counts.paidSundays, 2);
+  assert.equal(r.counts.absent, 0);
+  assert.equal(r.fullAttendance, true);
+  assert.equal(r.net, 18000);
+});

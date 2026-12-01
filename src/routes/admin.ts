@@ -7,6 +7,7 @@ import { ALLOWED_IMAGE_MIME, putImage } from '../services/storage';
 import { asyncHandler, ok, fail, failValidation } from '../util/http';
 import { authenticate, requireRole } from '../auth/middleware';
 import { getSetting, setSetting, invalidateStoreRules, KEYS } from '../services/settings';
+import { bumpSiteKnowledge } from '../services/siteKnowledge';
 import { sizesFor, suggestedRate, chartPacketPcs, unitFor } from '../services/sizeCharts';
 
 // Admin (Sales App Admin) content endpoints. These are the producer side of the
@@ -32,6 +33,11 @@ function kv(router: Router, path: string, key: string, schema: z.ZodTypeAny, fal
       const parsed = schema.safeParse(req.body);
       if (!parsed.success) return failValidation(res, parsed.error);
       await setSetting(key, parsed.data);
+      // Mira answers from the live catalogue, so a save here has to reach her
+      // at once rather than when her cached picture happens to lapse. This
+      // covers every kv-backed screen: catalogue overlays, product and colour
+      // photos, pricing overrides, site content, trading rules.
+      bumpSiteKnowledge();
       // Trading rules are cached for pricing; drop the cache so a change in the
       // Settings screen applies to the very next order rather than up to 15s later.
       if (key === KEYS.storeRules) invalidateStoreRules();
@@ -107,6 +113,74 @@ kv(
 // Category display order.
 kv(adminRouter, '/catorder', KEYS.catOrder, z.array(z.string()), []);
 
+// GET /admin/photo-proxy?key=<image key> — the bytes of one uploaded product
+// photo, served same-origin. The Admin "Download photos (ZIP)" export needs to
+// READ each image's bytes, but in production the photos live on the object
+// store (a different host), and a browser fetch() cannot read a cross-origin
+// image for CORS reasons — it can only display it. This streams the bytes back
+// through our own origin so the export works. Staff-only. The key is resolved
+// against our own product-images store, so no caller-supplied URL is ever
+// fetched (no SSRF); the resolved link is additionally checked to be our media
+// host before we fetch it.
+adminRouter.get(
+  '/photo-proxy',
+  ...officeOnly,
+  asyncHandler(async (req, res) => {
+    const key = typeof req.query.key === 'string' ? req.query.key.trim() : '';
+    if (!key) return fail(res, 400, 'Pass ?key=category|colour|shape');
+
+    const images = await getSetting<Record<string, string>>(KEYS.productImages, {});
+    const val = images[key];
+    if (!val) return fail(res, 404, 'No image for that key');
+
+    // Inlined base64 (no object store configured) — decode and serve.
+    const m = /^data:([^;,]+);base64,(.+)$/i.exec(val);
+    if (m) {
+      res.setHeader('Content-Type', m[1]);
+      res.setHeader('Cache-Control', 'private, max-age=60');
+      return res.end(Buffer.from(m[2], 'base64'));
+    }
+
+    // Otherwise a link to the media host. Allow ONLY our object store, never an
+    // arbitrary URL, then stream the bytes back same-origin.
+    const target = val.startsWith('//') ? `https:${val}` : val;
+    let host = '';
+    try {
+      host = new URL(target).host;
+    } catch {
+      return fail(res, 400, 'Bad image URL');
+    }
+    let publicBaseHost = '';
+    if (config.spaces.publicBase) {
+      try {
+        publicBaseHost = new URL(
+          /^https?:\/\//i.test(config.spaces.publicBase) ? config.spaces.publicBase : `https://${config.spaces.publicBase}`
+        ).host;
+      } catch {
+        /* ignore a malformed publicBase */
+      }
+    }
+    const allowed =
+      host.endsWith('.digitaloceanspaces.com') ||
+      (!!config.spaces.bucket && host.includes(config.spaces.bucket)) ||
+      (!!publicBaseHost && host === publicBaseHost);
+    if (!allowed) return fail(res, 400, 'Image host not allowed');
+
+    let upstream: Response;
+    try {
+      upstream = await fetch(target);
+    } catch {
+      return fail(res, 502, 'Could not reach the media host');
+    }
+    if (!upstream.ok) return fail(res, 502, `Media host returned ${upstream.status}`);
+    const ct = upstream.headers.get('content-type') || 'image/jpeg';
+    const buf = Buffer.from(await upstream.arrayBuffer());
+    res.setHeader('Content-Type', ct);
+    res.setHeader('Cache-Control', 'private, max-age=60');
+    return res.end(buf);
+  })
+);
+
 // Marketing splash pop-up shown in the Sales app.
 adminRouter.get(
   '/splash',
@@ -133,12 +207,39 @@ adminRouter.put(
 );
 
 // Mira reference images + master enabled flags (managed from Mira Admin).
-kv(
-  adminRouter,
+//
+// Not the generic kv pair, because this one lost data: the Mira Admin page
+// pushes the whole library on any settings change, so a browser that had never
+// stored it sent an empty list and deleted every uploaded photo. The page no
+// longer does that, but the library is the office's own work and worth a guard
+// on this side too — clearing it now has to be deliberate.
+const miraImagesSchema = z.array(
+  z.object({ id: z.string(), name: z.string(), desc: z.string().optional(), data: z.string() })
+);
+adminRouter.get(
   '/mira/images',
-  KEYS.miraImages,
-  z.array(z.object({ id: z.string(), name: z.string(), desc: z.string().optional(), data: z.string() })),
-  []
+  asyncHandler(async (_req, res) => ok(res, await getSetting(KEYS.miraImages, [])))
+);
+adminRouter.put(
+  '/mira/images',
+  ...officeOnly,
+  asyncHandler(async (req, res) => {
+    const parsed = miraImagesSchema.safeParse(req.body);
+    if (!parsed.success) return failValidation(res, parsed.error);
+
+    const existing = await getSetting<unknown[]>(KEYS.miraImages, []);
+    if (parsed.data.length === 0 && existing.length > 0 && req.query.clear !== 'yes') {
+      return fail(
+        res,
+        409,
+        `That would delete all ${existing.length} images in Mira's library. Nothing was changed — repeat the request with ?clear=yes if you really mean to empty it.`
+      );
+    }
+
+    await setSetting(KEYS.miraImages, parsed.data);
+    bumpSiteKnowledge();
+    return ok(res, parsed.data);
+  })
 );
 kv(adminRouter, '/mira/enabled', KEYS.miraEnabled, z.record(z.boolean()), { salesApp: true });
 
@@ -214,6 +315,8 @@ adminRouter.post(
         hidden: d.hidden ?? false,
       },
     });
+    // A new category is part of the shop Mira describes.
+    bumpSiteKnowledge();
     return res.status(201).json(created);
   })
 );
@@ -244,6 +347,8 @@ adminRouter.put(
         ...(d.hidden !== undefined ? { hidden: d.hidden } : {}),
       },
     });
+    // Renaming, re-pricing or hiding a category changes what Mira should say.
+    bumpSiteKnowledge();
     return ok(res, updated);
   })
 );
@@ -484,6 +589,7 @@ adminRouter.post(
       return fail(res, 409, `SKU ${d.id} already exists`);
     }
     const created = await prisma.product.create({ data: { ...d, badge: d.badge ?? null, desc: d.desc ?? null } });
+    bumpSiteKnowledge();
     return res.status(201).json(created);
   })
 );

@@ -23,6 +23,7 @@ import { leadsRouter } from './routes/leads';
 import { announcementsRouter } from './routes/announcements';
 import { candidatesRouter, mediaRouter, modulesRouter, questionsRouter } from './routes/candidates';
 import { adminRouter } from './routes/admin';
+import { cleanupRouter } from './routes/cleanup';
 import { usersRouter } from './routes/users';
 import { iclockRouter, hrBiometricRouter } from './routes/iclock';
 import { liftBuiltinCatalogOverlays } from './services/catalogOverlays';
@@ -89,9 +90,18 @@ app.use('/media', mediaRouter);
 // declared first and match only the exact page + its build assets; everything
 // else under /admin falls through to the API router below.
 const adminUiDir = path.join(process.cwd(), 'docs', 'admin-react');
-app.get(['/admin', '/admin/'], (_req, res) => res.sendFile(path.join(adminUiDir, 'index.html')));
+app.get(['/admin', '/admin/'], (_req, res) => {
+  // The page shell must revalidate every load so a freshly deployed bundle is
+  // picked up immediately — otherwise the browser can keep serving the old
+  // index.html (and the old hashed JS it points at) after an update. The hashed
+  // assets under /admin/assets are content-addressed, so they cache safely.
+  res.setHeader('Cache-Control', 'no-cache');
+  res.sendFile(path.join(adminUiDir, 'index.html'));
+});
 app.use('/admin/assets', express.static(path.join(adminUiDir, 'assets')));
 
+// Mounted before /admin so its paths are not swallowed by the admin router.
+app.use('/admin/cleanup', cleanupRouter);
 app.use('/admin', adminRouter);
 app.use('/users', usersRouter);
 
@@ -121,6 +131,10 @@ const sendPage = (res: express.Response, file: string) => {
 app.get('/', (_req, res) => sendPage(res, path.join(webDir, 'Eurostar Sales website.html')));
 app.get('/portal', (_req, res) => sendPage(res, path.join(webDir, 'index.html')));
 app.get('/login', (_req, res) => sendPage(res, path.join(webDir, 'Eurostar Login.html')));
+// Public contact / legal-details page (no sign-in) so the registered company
+// name, address, phone and GSTIN are readable by anyone — including Meta's and
+// search engines' crawlers, which never log in and otherwise only see /login.
+app.get(['/contact', '/contact/'], (_req, res) => sendPage(res, path.join(webDir, 'contact.html')));
 app.get('/site', (_req, res) => sendPage(res, path.join(webDir, 'Eurostar Sales website.html')));
 app.get('/mobile', (_req, res) => sendPage(res, path.join(webDir, 'Eurostar Sales website (Mobile).html')));
 

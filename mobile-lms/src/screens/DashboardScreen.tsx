@@ -16,14 +16,21 @@ const JOURNEY: { id: string; label: string; icon: string; hue: number; desc: str
   { id: 'training', label: 'Training', icon: '📗', hue: 142, desc: 'Watch training videos', screen: 'Training' },
   { id: 'test', label: 'Take Test', icon: '📝', hue: 270, desc: 'Clear the assessment', screen: 'Test' },
   { id: 'result', label: 'My Result', icon: '📊', hue: 8, desc: 'See your score', screen: 'Result' },
+  // Only appears once the office has hired them — before that there is nothing
+  // to onboard into, and a locked tile would just be noise.
+  { id: 'onboarding', label: 'Onboarding', icon: '📋', hue: 190, desc: 'Activate your Sales App', screen: 'Onboarding' },
 ];
 
 export default function DashboardScreen({ navigation, onSignOut }: any) {
   const { cand } = useCandidate();
   const [menuOpen, setMenuOpen] = useState(false);
 
+  // Hired is the only thing that opens onboarding, and it is what the banner
+  // below announces too.
+  const hired = cand.stage === 'hired';
+
   const locked = (id: string) => {
-    if (id === 'apply' || id === 'status') return false;
+    if (id === 'apply' || id === 'status' || id === 'onboarding') return false;
     if (id === 'training' || id === 'test') return !cand.applied;
     if (id === 'result') return cand.score == null;
     return false;
@@ -75,7 +82,7 @@ export default function DashboardScreen({ navigation, onSignOut }: any) {
 
         {/* .cand-tiles — a two-column grid, not a list of rows */}
         <View style={styles.tiles}>
-          {JOURNEY.map((t) => {
+          {JOURNEY.filter((t) => t.id !== 'onboarding' || hired).map((t) => {
             const isLocked = locked(t.id);
             return (
               <TouchableOpacity
@@ -109,7 +116,7 @@ export default function DashboardScreen({ navigation, onSignOut }: any) {
         </View>
       </ScrollView>
 
-      <MiraFab who={cand.name || undefined} />
+      <MiraFab who={cand.name || undefined} page="Eurostar Academy app — the Dashboard, showing their journey tiles (Apply, My Status, Training, Take Test, My Result)" />
       <MenuDrawer visible={menuOpen} onClose={() => setMenuOpen(false)} onSignOut={onSignOut} />
     </View>
   );
@@ -126,13 +133,19 @@ const styles = StyleSheet.create({
   menu: {
     width: 38, height: 38, borderRadius: 10, borderWidth: 1, borderColor: theme.border,
     alignItems: 'center', justifyContent: 'center', backgroundColor: theme.surface,
+    flexShrink: 0,
   },
   title: { fontSize: 17, fontWeight: '700', color: theme.ink },
   sub: { fontSize: 12, color: theme.meta, marginTop: 1 },
   candId: { fontFamily: 'monospace', color: theme.purpleInk, fontWeight: '700' },
 
   // .cand-pad, plus the mobile rule's clearance for the Mira pill
-  pad: { paddingHorizontal: 20, paddingTop: 18, paddingBottom: 96, backgroundColor: theme.paper, flexGrow: 1 },
+  // The width cap keeps the two-column tile grid readable on a tablet or in
+  // landscape, where full-bleed cards stretched into wide, empty slabs.
+  pad: {
+    paddingHorizontal: 20, paddingTop: 18, paddingBottom: 96, backgroundColor: theme.paper, flexGrow: 1,
+    width: '100%', maxWidth: 620, alignSelf: 'center',
+  },
 
   banner: { borderRadius: 14, borderWidth: 1, paddingHorizontal: 15, paddingVertical: 13, marginBottom: 16 },
   bannerTxt: { fontSize: 13, lineHeight: 19 },
@@ -147,7 +160,7 @@ const styles = StyleSheet.create({
     shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 1,
   },
   tileLocked: { opacity: 0.62 },
-  tic: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
+  tic: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
   tname: { fontSize: 15, fontWeight: '600', color: theme.ink },
   tdesc: { fontSize: 12, color: theme.meta, lineHeight: 17 },
   lock: {

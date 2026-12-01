@@ -44,7 +44,12 @@ function App() {
     // name, not the demo "Kiran Jewellers". The actual customer is chosen on the
     // checkout screen. Before this, staff fell through to the demo persona.
     if (who.role !== 'customer') {
-      var sName = who.name || basePersona.company;
+      // Never borrow the demo account's name here. A staff member whose session
+      // carried no name showed up as the demo firm "Kiran Jewellers" — in the
+      // header chip and, worse, as their own firm and contact person on My
+      // Account. Their login id is a poor label but it is at least theirs.
+      var sName = who.name || who.username || who.repId ||
+        (who.role === 'rep' ? 'Sales Rep' : who.role === 'office' ? 'Back Office' : 'Admin');
       var sInit = String(sName).split(/\s+/).map(function (w) { return w[0]; }).filter(Boolean).slice(0, 2).join('').toUpperCase();
       setPersonaLive({
         ...basePersona,
@@ -64,11 +69,32 @@ function App() {
     var headers = {};
     try { var t = localStorage.getItem('eurostar_token'); if (t) headers.authorization = 'Bearer ' + t; } catch (e) {}
     var ph = who.phone || '';
+
+    // Stand the signed-in customer up from their own session FIRST, before the
+    // master record is fetched. Falling through to basePersona put the demo
+    // account's identity — "Kiran Jewellers", its city and its GSTIN — on a
+    // real customer's screen, and worse onto their proforma and the WhatsApp
+    // message they sent out. That happened whenever the account had no phone on
+    // the session, or the lookup simply failed. The fetch below still enriches
+    // this with the master record when it answers; it can no longer be the
+    // difference between the right name and somebody else's.
+    var ownName = who.name || '';
+    var ownInit = String(ownName).split(/\s+/).map(function (w) { return w[0]; })
+      .filter(Boolean).slice(0, 2).join('').toUpperCase();
+    setPersonaLive({
+      ...basePersona,
+      id: '', company: ownName, custId: '', code: '', contact: ownName,
+      phone: ph, email: '', location: '', gst: '', terms: 'cash',
+      tier: 'Cash account', initials: ownInit || '',
+    });
+
     if (!ph) return;
     fetch((window.EUROSTAR_API || location.origin) + '/customers/by-phone/' + encodeURIComponent(ph), { headers: headers })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (c) {
-        var name = (c && c.name) || who.name || basePersona.company;
+        // Same rule as the city below: no fallback to the demo account, whose
+        // name is another firm's.
+        var name = (c && c.name) || who.name || '';
         var initials = String(name).split(/\s+/).map(function (w) { return w[0]; }).filter(Boolean).slice(0, 2).join('').toUpperCase();
         setPersonaLive({
           ...basePersona,
@@ -78,7 +104,12 @@ function App() {
           contact: (c && c.contact) || who.name || name,
           phone: (c && c.phone) || ph,
           email: (c && c.email) || '',
-          location: (c && c.city) || basePersona.location,
+          // No fallback to basePersona here: that is a demo account (Kiran
+          // Jewellers, "Surat, Gujarat"), and borrowing its city put another
+          // firm's location on a real customer's account page — which the
+          // business-details form then offered to save into their record.
+          // A customer with no city on file has no city; leave it blank.
+          location: (c && c.city) || '',
           gst: (c && c.gstin) || '',
           terms: (c && c.terms) || 'cash',
           tier: c && c.terms && c.terms !== 'cash' ? 'NET ' + c.terms + ' account' : 'Cash account',
@@ -105,6 +136,17 @@ function App() {
     try {
       const p = new URLSearchParams(window.location.search);
       if (p.get('editCart')) return { name: 'orders', tab: 'cart', editCart: p.get('editCart'), editCustomer: p.get('customer') || '' };
+      // Deep link: ?go=cat~grade~colour~shape lands the customer straight on a
+      // product (e.g. ?go=moissanite~def~white~alphabet). Grade/colour/shape are
+      // optional — the browse screen seeds its steps from whatever is provided.
+      // Short, memorable aliases expand to the full path so shared links stay tidy.
+      const GO_ALIASES = { alphabet: 'moissanite~def~white~alphabet', predrilled: 'predrilled~predrilled' };
+      let go = p.get('go');
+      if (go && GO_ALIASES[go]) go = GO_ALIASES[go];
+      if (go) {
+        const parts = String(go).split('~');
+        if (parts[0]) return { name: 'browse', cat: parts[0], grade: parts[1] || undefined, color: parts[2] || undefined, shape: parts[3] || undefined };
+      }
     } catch (e) {}
     return { name: 'home' };
   });
@@ -273,14 +315,17 @@ function App() {
   // Using the absolute href (not a relative path) is what reliably strips an
   // existing fragment in Chromium.
   const cleanUrl = function () { return window.location.href.split('#')[0]; };
+  // Same, but also drops the query string — used once the customer navigates so
+  // a deep-link ?go=… does not linger in the address bar while they browse on.
+  const cleanUrlNoQuery = function () { return window.location.origin + window.location.pathname; };
 
   const navigate = (next, opts) => {
     try {
-      // Keep the URL clean (no hash, no path change) — the page is carried in
-      // history.state, not the address bar. pushState still adds a real
-      // history entry even with an unchanged URL, so Back/Forward work.
-      if (opts && opts.replace) window.history.replaceState(next, '', cleanUrl());
-      else window.history.pushState(next, '', cleanUrl());
+      // Keep the URL clean (no hash, no query, no path change) — the page is
+      // carried in history.state, not the address bar. pushState still adds a
+      // real history entry even with an unchanged URL, so Back/Forward work.
+      if (opts && opts.replace) window.history.replaceState(next, '', cleanUrlNoQuery());
+      else window.history.pushState(next, '', cleanUrlNoQuery());
     } catch (e) {}
     setRoute(next);
     window.scrollTo({ top: 0, behavior: 'instant' });
@@ -304,6 +349,39 @@ function App() {
     setCart(c => [...c, { ...line, addedAt: Date.now() + Math.random() }]);
     setToast({ kind: 'cart', name: line.name, qty: line.qty, ct: line.ct });
     setTimeout(() => setToast(null), 3200);
+    // GA4 e-commerce: one add_to_cart per line added.
+    try {
+      if (window.eurostarTrack) window.eurostarTrack('add_to_cart', {
+        currency: 'INR',
+        value: window.eurostarLineValue ? window.eurostarLineValue(line) : 0,
+        items: [window.eurostarLineItem ? window.eurostarLineItem(line) : { item_name: line.name || 'Item', quantity: line.qty || 1 }],
+      });
+    } catch (e) {}
+    // Meta Pixel: one AddToCart per line added.
+    try {
+      if (window.fbqTrack) window.fbqTrack('AddToCart', {
+        content_name: line.name || 'Item',
+        currency: 'INR',
+        value: window.eurostarLineValue ? window.eurostarLineValue(line) : 0,
+      });
+    } catch (e) {}
+  };
+
+  // GA4 e-commerce: fire once when an order is actually placed. transaction_id
+  // (the order number) lets Google Analytics de-duplicate if it repeats.
+  const trackPurchase = (id, value) => {
+    try {
+      if (window.eurostarTrack) window.eurostarTrack('purchase', {
+        transaction_id: id || '',
+        currency: 'INR',
+        value: value || 0,
+        items: window.eurostarCartItems ? window.eurostarCartItems(cart) : [],
+      });
+    } catch (e) {}
+    // Meta Pixel: one Purchase per order placed.
+    try {
+      if (window.fbqTrack) window.fbqTrack('Purchase', { currency: 'INR', value: value || 0 });
+    } catch (e) {}
   };
 
   const toggleWishlist = (pid) => {
@@ -350,9 +428,10 @@ function App() {
                     // confirmation screen stores them in "Your orders".
                     const lines = cart.map((l) => ({ pid: l.pid, qty: l.qty || 0 }));
                     if (!isOnline) {
-                      const o = { id, customer: persona.company, code: persona.code || '', city: (persona.location || '').split(',')[0].trim(), rep: localStorage.getItem('eurostar-rep-name') || 'Rohit Shah', repId: localStorage.getItem('eurostar-rep-id') || 'REP-204', value: details.grand || 0, dispatchBy: details.dispatchBy || '', isExport: !!details.isExport, paid: false, ts: Date.now(), source: 'Sales App', queuedOffline: true, lines };
+                      const o = { id, customer: persona.company, code: persona.code || '', city: (persona.location || '').split(',')[0].trim(), rep: esWhoAmI().name, repId: esWhoAmI().repId, value: details.grand || 0, dispatchBy: details.dispatchBy || '', isExport: !!details.isExport, paid: false, ts: Date.now(), source: 'Sales App', queuedOffline: true, lines };
                       try { const q = JSON.parse(localStorage.getItem('eurostar-offline-orders') || '[]') || []; q.push(o); localStorage.setItem('eurostar-offline-orders', JSON.stringify(q)); } catch (e) {}
                       setQueued((n) => n + 1);
+                      trackPurchase(id, details.grand);
                       setCart([]);
                       // replace: the order is placed, so Back should not return
                       // to the checkout form for an already-submitted cart.
@@ -365,6 +444,7 @@ function App() {
                     // is only after payment succeeds (see onPaid below), so
                     // leaving the payment screen by Back still has the cart.
                     if (isCredit) {
+                      trackPurchase(id, details.grand);
                       setCart([]);
                       navigate({ name: 'confirmed', order: { id, ...details, lines } }, { replace: true });
                     } else {
@@ -375,6 +455,8 @@ function App() {
     case 'payment':
       screen = <PaymentScreen order={route.order || { id: 'SO-24900', grand: 0 }} persona={persona}
                   onPaid={() => {
+                    // Paid order: purchase completes now, after payment succeeds.
+                    trackPurchase((route.order || {}).id, (route.order || {}).grand);
                     setCart([]); // payment went through — this is the placement
                     navigate({ name: 'confirmed', order: { ...(route.order || {}), paid: true } }, { replace: true });
                   }}
@@ -408,7 +490,10 @@ function App() {
       <TopBar route={route} setRoute={navigate} persona={persona} cartCount={cart.length} />
       <OfflineBar isOnline={isOnline} queued={queued} onSync={syncQueue} />
       {screen}
-      <ChatAssistant persona={persona} cart={cart} addToCart={addToCart} navigate={navigate} isOnline={isOnline} />
+      {/* `route` so Mira knows which screen the customer is on — "what is the
+          3 mm rate?" on a colour page should answer that colour, not ask which
+          of twenty-nine categories was meant. */}
+      <ChatAssistant persona={persona} cart={cart} addToCart={addToCart} navigate={navigate} isOnline={isOnline} route={route} />
 
       <Footer />
 
@@ -640,6 +725,20 @@ function Toast({ toast, onDismiss, onView }) {
 }
 
 function Footer() {
+  // The footer line and business hours are editable in Admin > Content. They
+  // were saved there but never read here, so the shop kept showing the wording
+  // baked into this file no matter what the office typed. Blank keeps the
+  // built-in text rather than leaving an empty footer.
+  const [content, setContent] = React.useState(() => {
+    if (window.EUROSTAR_CONTENT) return window.EUROSTAR_CONTENT;
+    try { return JSON.parse(localStorage.getItem('eurostar-site-content-v1') || '{}') || {}; } catch (e) { return {}; }
+  });
+  React.useEffect(() => {
+    const onReady = () => setContent(window.EUROSTAR_CONTENT || {});
+    window.addEventListener('eurostar-content-ready', onReady);
+    return () => window.removeEventListener('eurostar-content-ready', onReady);
+  }, []);
+
   return (
     <footer style={{
       borderTop: '1px solid var(--border)',
@@ -654,18 +753,43 @@ function Footer() {
       }}>
         <div>
           <EurostarLogo size={18} />
-          <div style={{ fontSize: 12, color: 'var(--fg-meta)', marginTop: 10, maxWidth: 42 + 'ch', lineHeight: 1.6 }}>
-            <strong style={{ color: 'var(--fg-muted)', fontWeight: 600 }}>Eurostar Technologies Inc.</strong> · Estd 1980<br/>
-            <span style={{ display: 'inline-block', marginTop: 6 }}>
-              Authorised Distributor for Asia-Pacific Region:<br/>
-              Ganesh Jewellery I Pvt Ltd · Mumbai, Jaipur
-            </span>
+          <div style={{ fontSize: 12, color: 'var(--fg-meta)', marginTop: 10, maxWidth: 60 + 'ch', lineHeight: 1.6 }}>
+            <strong style={{ color: 'var(--fg-muted)', fontWeight: 700 }}>Eurostar Gemstones — a brand of Ganesh Jewellery India Private Limited</strong> · Estd 1980
+            <div style={{ display: 'grid', gap: 7, marginTop: 8 }}>
+              <div>
+                <strong style={{ color: 'var(--fg-muted)', fontWeight: 600 }}>Registered office:</strong><br/>
+                65A Kachwala Building, Dhanji Street, Mumbai
+              </div>
+              <div>
+                <strong style={{ color: 'var(--fg-muted)', fontWeight: 600 }}>Office:</strong><br/>
+                101/103 Krishna Bhavan, Dhanji Street, Mumbai
+              </div>
+              <div>
+                <strong style={{ color: 'var(--fg-muted)', fontWeight: 600 }}>Jaipur Branch:</strong><br/>
+                77 Gopal Ji Ka Rasta, Ground Floor, Opp. Podar Misthan Bhandar, Jaipur
+              </div>
+              <div>
+                <strong style={{ color: 'var(--fg-muted)', fontWeight: 600 }}>Hong Kong office:</strong><br/>
+                Unit No. 901, Hing Wah Center, Tokwawan, Kowloon, Hong Kong
+              </div>
+            </div>
           </div>
         </div>
         <div style={{ fontSize: 12, color: 'var(--fg-meta)', textAlign: 'right' }}>
-          Trade desk · +91 98765 43210 · info@eurostar.com<br/>
-          Mon–Sat 10:00–20:00 IST
+          Trade desk · +91 77100 65480 · info@eurostargems.com<br/>
+          {content.businessHours || 'Mon–Sat 10:00–20:00 IST'}
         </div>
+      </div>
+      {/* Registered-company legal line — kept verbatim for Meta business
+          verification and alongside (not replacing) the trade-name block above. */}
+      <div style={{
+        maxWidth: 1320, margin: '18px auto 0', paddingTop: 16,
+        borderTop: '1px solid var(--border)',
+        fontSize: 12, color: 'var(--fg-meta)', lineHeight: 1.7,
+      }}>
+        © Ganesh Jewellery India Private Limited (Eurostar Gemstones) · 65 A, Ground Floor, Kachwala Building, Dhanji Street, Near Mumbadevi Temple, Mumbai, Maharashtra 400003, India · +91&nbsp;77100&nbsp;65480 · GSTIN 27AACG1529K1ZL
+        {' '}·{' '}
+        <a href="/contact" style={{ color: 'var(--fg-muted)', fontWeight: 600, textDecoration: 'none' }}>Contact&nbsp;Us</a>
       </div>
       <ViewModeToggle />
     </footer>

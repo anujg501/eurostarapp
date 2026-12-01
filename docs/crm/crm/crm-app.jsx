@@ -60,7 +60,7 @@ function Pill({ s, label }) {
 }
 // The columns a lead upload file uses, in order. Same for the CSV parser and
 // the downloadable template, so what a user downloads is exactly what parses.
-const LEAD_COLUMNS = ['Name', 'City', 'Mobile', 'GST (optional)', 'Rep ID (optional)', 'Note (optional)'];
+const LEAD_COLUMNS = ['Company Name', 'Customer Name', 'City', 'Mobile', 'Address (optional)', 'GST (optional)', 'Rep ID (optional)', 'Special Notes (optional)'];
 
 // A proper CSV parser — handles quoted fields with commas/newlines and escaped
 // quotes (""). The old code just split on commas, so "Shop, Ltd" broke the row.
@@ -89,8 +89,8 @@ function downloadLeadTemplate() {
   const esc = (v) => (/[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v));
   const rows = [
     LEAD_COLUMNS,
-    ['Tanvi Gold Casting', 'Rajkot', '9876543210', '24ABCTC1234F1Z5', '', 'Interested in melee'],
-    ['Deepak Jewels', 'Ahmedabad', '9824030003', '', 'REP-204', 'Referred by existing customer'],
+    ['Tanvi Gold Casting', 'Tanvi Shah', 'Rajkot', '9876543210', '12 Ratanpol, Rajkot', '24ABCTC1234F1Z5', '', 'Interested in melee'],
+    ['Deepak Jewels', 'Deepak Patel', 'Ahmedabad', '9824030003', '5 MG Road, Ahmedabad', '', 'REP-204', 'Referred by existing customer'],
   ];
   const csv = rows.map((r) => r.map(esc).join(',')).join('\n');
   const blob = new Blob([csv], { type: 'text/csv' });
@@ -188,13 +188,16 @@ function AdminCustomers({ st }) {
   const { customers, setTerms, toggleSuspend } = st;
   const [cityF, setCityF] = useState('');
   const [adding, setAdding] = useState(false);
-  const [nf, setNf] = useState({ name: '', city: '', mobile: '', gst: '', rep: '' });
+  const [nf, setNf] = useState({ company: '', contact: '', city: '', mobile: '', address: '', gst: '', notes: '', rep: '' });
   const setv = (k, v) => setNf((p) => ({ ...p, [k]: v }));
   const ninp = { padding: '9px 11px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 'var(--r-sm)', fontSize: 13, fontFamily: 'inherit', color: 'var(--fg)' };
-  const saveCust = () => {if (!nf.name || !nf.mobile) {alert('Name and mobile are required.');return;}
-    st.addCustomer(nf.rep, { name: nf.name, city: nf.city, mobile: nf.mobile, gst: nf.gst || '—' }).
+  const saveCust = () => {
+    if (!nf.company.trim() || !nf.contact.trim() || !nf.mobile.trim() || !nf.city.trim()) {
+      alert('Company name, Customer name, Mobile and City are required.');return;
+    }
+    st.addCustomer(nf.rep, { name: nf.company.trim(), contact: nf.contact.trim(), city: nf.city.trim(), mobile: nf.mobile.trim(), address: nf.address.trim(), gst: nf.gst.trim() || '—', notes: nf.notes.trim() }).
     then((saved) => {if (saved && saved.deduped) alert(`That GST number already belongs to ${saved.name} (${saved.code}).`);
-      setNf({ name: '', city: '', mobile: '', gst: '', rep: '' });setAdding(false);}).
+      setNf({ company: '', contact: '', city: '', mobile: '', address: '', gst: '', notes: '', rep: '' });setAdding(false);}).
     catch((ex) => alert(ex.message || 'Could not save the customer.'));};
   const cities = [...new Set(customers.map((c) => c.city))].sort();
   const list = cityF ? customers.filter((c) => c.city === cityF) : customers;
@@ -212,10 +215,13 @@ function AdminCustomers({ st }) {
       <div className="crm-card" style={{ padding: 18 }}>
         <div style={{ fontWeight: 600, marginBottom: 12 }}>New customer</div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 12 }}>
-          <input style={ninp} placeholder="Customer name *" value={nf.name} onChange={(e) => setv('name', e.target.value)} />
-          <input style={ninp} placeholder="City" value={nf.city} onChange={(e) => setv('city', e.target.value)} />
+          <input style={ninp} placeholder="Company name *" value={nf.company} onChange={(e) => setv('company', e.target.value)} />
+          <input style={ninp} placeholder="Customer name *" value={nf.contact} onChange={(e) => setv('contact', e.target.value)} />
           <input style={ninp} placeholder="Mobile *" value={nf.mobile} onChange={(e) => setv('mobile', e.target.value)} />
-          <input style={ninp} placeholder="GST / PAN" value={nf.gst} onChange={(e) => setv('gst', e.target.value)} />
+          <input style={ninp} placeholder="City *" value={nf.city} onChange={(e) => setv('city', e.target.value)} />
+          <input style={ninp} placeholder="Address (optional)" value={nf.address} onChange={(e) => setv('address', e.target.value)} />
+          <input style={ninp} placeholder="GST / PAN (optional)" value={nf.gst} onChange={(e) => setv('gst', e.target.value)} />
+          <input style={ninp} placeholder="Special notes (optional)" value={nf.notes} onChange={(e) => setv('notes', e.target.value)} />
           <select style={ninp} value={nf.rep} onChange={(e) => setv('rep', e.target.value)}>
             <option value="">Assign rep (optional)</option>
             {CRM_REPS.map((r) => <option key={r.id} value={r.id}>{r.name} · {r.region}</option>)}
@@ -249,19 +255,132 @@ function AdminCustomers({ st }) {
       </div>
       <div className="crm-card">
         <table className="crm-table">
-          <thead><tr><th>{TH("Code")}</th><th>{TH("Customer")}</th><th>{TH("City")}</th><th>{TH("GST")}</th><th>{TH("Mobile")}</th><th>{TH("Rep")}</th><th style={{ textAlign: 'center' }}>{TH("Cart views")}<br />{TH("(no order)")}</th><th>{TH("Payment terms")}</th><th>{TH("Login")}</th><th></th></tr></thead>
+          <thead><tr><th>{TH("Code")}</th><th>{TH("Company")}</th><th>{TH("Customer")}</th><th>{TH("City")}</th><th>{TH("Address")}</th><th>{TH("GST")}</th><th>{TH("Mobile")}</th><th>{TH("Rep")}</th><th style={{ textAlign: 'center' }}>{TH("Cart views")}<br />{TH("(no order)")}</th><th>{TH("Payment terms")}</th><th>{TH("Notes")}</th><th>{TH("Login")}</th><th></th></tr></thead>
           <tbody>{list.map((c) => {const flag = (c.cartViewsNoOrder || 0) >= MISUSE;return (
-                <tr key={c.id} style={{ opacity: c.active ? 1 : 0.6 }}><td className="crm-id">{c.id}</td><td>{c.name}</td><td className="crm-muted">{c.city}</td>
+                <tr key={c.id} style={{ opacity: c.active ? 1 : 0.6 }}><td className="crm-id">{c.id}</td><td>{c.name}</td><td className="crm-muted">{c.contact || '—'}</td><td className="crm-muted">{c.city}</td><td className="crm-muted" style={{ fontSize: 12, maxWidth: 180, whiteSpace: 'normal' }} title={c.address || ''}>{c.address || '—'}</td>
             <td className="crm-id crm-muted">{c.gst}</td><td className="crm-muted" style={{ fontSize: 12 }}>{c.mobile}</td><td className="crm-muted">{H.rep(c.rep).name}</td>
             <td style={{ textAlign: 'center' }}><span style={{ fontWeight: 700, color: flag ? 'var(--ruby)' : 'var(--fg-muted)' }}>{c.cartViewsNoOrder || 0}</span>{flag && <div style={{ fontSize: 10, color: 'var(--ruby)', fontWeight: 700 }}>⚠ flag</div>}</td>
             <td><select className="disc-input" style={{ width: 92, textAlign: 'left' }} value={c.terms} onChange={(e) => setTerms(c.id, e.target.value)}>
               <option value="cash">Cash</option><option value="15">15 days</option><option value="30">30 days</option><option value="45">45 days</option><option value="60">60 days</option></select></td>
+            <td className="crm-muted" style={{ fontSize: 12, maxWidth: 180, whiteSpace: 'normal' }} title={c.notes || ''}>{c.notes || ''}</td>
             <td>{c.active ? <Pill s="active" label="Active" /> : <Pill s="abandoned" label="Suspended" />}</td>
-            <td style={{ textAlign: 'right' }}>{c.active ?
+            <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{c.active ?
                     <button className="cbtn cbtn-ghost cbtn-sm" onClick={() => toggleSuspend(c.id)}>Suspend</button> :
-                    <button className="cbtn cbtn-primary cbtn-sm" onClick={() => toggleSuspend(c.id)}>Reactivate</button>}</td></tr>);
+                    <button className="cbtn cbtn-primary cbtn-sm" onClick={() => toggleSuspend(c.id)}>Reactivate</button>}
+              {' '}
+              <button className="cbtn cbtn-ghost cbtn-sm" style={{ color: 'var(--ruby)' }} title="Delete this customer for good"
+                onClick={() => {
+                  if (!confirm('Delete ' + c.name + ' (' + c.id + ')?\n\nThis also removes their carts, orders, receipts, enquiries and login. It cannot be undone.')) return;
+                  st.deleteCustomer(c.id).catch((ex) => alert(ex.message || 'Could not delete the customer.'));
+                }}>Delete</button></td></tr>);
             })}</tbody>
         </table>
+      </div>
+      <TestDataCleanup />
+    </div>);
+
+}
+
+// "Clear test data" — the handover tool. A demo database fills up with trial
+// customers, practice orders and receipts nobody wants the client to inherit,
+// and there was no way to remove any of it: the console could only suspend a
+// login. This shows the real row counts from the database, deletes only the
+// groups that are ticked, and refuses to do anything until DELETE is typed —
+// none of it can be undone.
+function TestDataCleanup() {
+  const GROUPS = [
+  { id: 'customers', label: 'Customers', note: 'takes their carts, orders, receipts, enquiries and logins with them' },
+  { id: 'orders', label: 'Orders', note: 'and their order lines' },
+  { id: 'payments', label: 'Payments / receipts', note: '' },
+  { id: 'carts', label: 'Carts', note: 'saved and abandoned' },
+  { id: 'rfqs', label: 'RFQ enquiries', note: '' },
+  { id: 'visits', label: 'Visits & attendance', note: 'check-ins, attendance, field visits' },
+  { id: 'leads', label: 'Leads', note: '' }];
+
+  const [counts, setCounts] = useState(null);
+  const [open, setOpen] = useState(false);
+  const [picked, setPicked] = useState({});
+  const [word, setWord] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  const call = (method, path, body) => {
+    const API = window.EUROSTAR_API || location.origin;
+    let tok = '';
+    try { tok = localStorage.getItem('eurostar-admin-token') || ''; } catch (e) {}
+    const opts = { method, headers: { 'content-type': 'application/json', authorization: 'Bearer ' + tok } };
+    if (body !== undefined) opts.body = JSON.stringify(body);
+    return fetch(API + path, opts).then((r) => r.json().then((d) => ({ ok: r.ok, data: d })));
+  };
+
+  React.useEffect(() => {
+    if (!open || counts) return;
+    call('GET', '/admin/cleanup/counts').
+    then((res) => { if (res.ok) setCounts(res.data); else setErr(res.data && res.data.error || 'Could not read the row counts.'); }).
+    catch(() => setErr('Could not reach the server.'));
+  }, [open]);
+
+  const chosen = GROUPS.filter((g) => picked[g.id]).map((g) => g.id);
+  const rows = (id) => counts ? counts[id] : null;
+  const armed = chosen.length > 0 && word === 'DELETE' && !busy;
+
+  const purge = () => {
+    setBusy(true);
+    setErr('');
+    call('POST', '/admin/cleanup/purge', { scopes: chosen, confirm: word }).
+    then((res) => {
+      if (!res.ok) throw new Error(res.data && res.data.error || 'Nothing was deleted.');
+      const d = res.data.deleted || {};
+      const lines = Object.keys(d).filter((k) => d[k]).map((k) => d[k] + ' ' + k).join(', ');
+      alert('Deleted: ' + (lines || 'nothing — those tables were already empty') + '.');
+      location.reload();
+    }).
+    catch((ex) => { setErr(ex.message || 'Nothing was deleted.'); setBusy(false); });
+  };
+
+  if (!open) {
+    return (
+      <div style={{ marginTop: 26, textAlign: 'right' }}>
+        <button className="cbtn cbtn-ghost cbtn-sm" style={{ color: 'var(--ruby)' }} onClick={() => setOpen(true)}>
+          Clear test data…
+        </button>
+      </div>);
+
+  }
+
+  return (
+    <div className="crm-card" style={{ marginTop: 26, borderColor: '#E6B8BE', background: 'var(--ruby-soft)' }}>
+      <div style={{ padding: '16px 18px' }}>
+        <div style={{ fontWeight: 700, color: 'var(--ruby)', fontSize: 14 }}>Clear test data</div>
+        <div className="crm-muted" style={{ fontSize: 12.5, marginTop: 4, lineHeight: 1.5 }}>
+          Deletes the ticked records from the database for good. There is no undo and no backup taken here —
+          if any of this is real trade history, close this box and suspend the login instead.
+        </div>
+
+        {err && <div style={{ color: 'var(--ruby)', fontSize: 12.5, fontWeight: 600, marginTop: 10 }}>{err}</div>}
+
+        <div style={{ marginTop: 12, display: 'grid', gap: 8 }}>
+          {GROUPS.map((g) =>
+          <label key={g.id} style={{ display: 'flex', alignItems: 'flex-start', gap: 9, fontSize: 13, cursor: 'pointer' }}>
+              <input type="checkbox" checked={!!picked[g.id]} style={{ marginTop: 3 }}
+              onChange={(e) => setPicked((p) => ({ ...p, [g.id]: e.target.checked }))} />
+              <span>
+                <strong>{g.label}</strong>
+                <span className="crm-muted"> — {rows(g.id) === null || rows(g.id) === undefined ? 'counting…' : rows(g.id) + ' row' + (rows(g.id) === 1 ? '' : 's')}</span>
+                {g.note ? <div className="crm-muted" style={{ fontSize: 11.5 }}>{g.note}</div> : null}
+              </span>
+            </label>
+          )}
+        </div>
+
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 14, flexWrap: 'wrap' }}>
+          <span className="crm-muted" style={{ fontSize: 12.5 }}>Type <strong>DELETE</strong> to confirm</span>
+          <input className="disc-input" style={{ width: 120, textAlign: 'left' }} value={word} onChange={(e) => setWord(e.target.value)} placeholder="DELETE" />
+          <button className="cbtn cbtn-sm" disabled={!armed} style={{ background: armed ? 'var(--ruby)' : 'var(--surface-2)', color: armed ? '#fff' : 'var(--fg-muted)', border: 'none' }} onClick={purge}>
+            {busy ? 'Deleting…' : 'Delete permanently'}
+          </button>
+          <button className="cbtn cbtn-ghost cbtn-sm" onClick={() => { setOpen(false); setPicked({}); setWord(''); setErr(''); }}>Cancel</button>
+        </div>
       </div>
     </div>);
 
@@ -308,9 +427,20 @@ function OrdersTable({ orders, advance, showRep, setCourier, setStatus }) {
     <div className="crm-card">
       <table className="crm-table">
         <thead><tr><th>{TH("Order")}</th><th>{TH("Customer")}</th>{showRep && <th>{TH("Rep")}</th>}<th>{TH("Date")}</th><th>{TH("Items")}</th><th>{TH("Status")}</th><th>{TH("Courier / Tracking")}</th><th style={{ textAlign: 'right' }}>{TH("Value")}</th>{advance && <th></th>}</tr></thead>
-        <tbody>{orders.map((o) => {const c = H.cust(o.cust);const next = FLOW[FLOW.indexOf(o.status) + 1];return (
-              <tr key={o.id}><td className="crm-id">{o.id}</td><td>{c.name}<div className="crm-muted" style={{ fontSize: 11 }}>{c.city}</div></td>
-          {showRep && <td className="crm-muted">{H.rep(c.rep).name}</td>}<td className="crm-muted" style={{ fontSize: 12 }}>{o.date}</td>
+        <tbody>{orders.map((o) => {const c = H.cust(o.cust);const next = FLOW[FLOW.indexOf(o.status) + 1];
+            // The order itself carries the business name, city and rep the API
+            // returned. This table used to read them only through the customer
+            // master list, so an order whose customer isn't in that list showed
+            // the bare code with an empty Rep column — even though the same
+            // order shows "anuj · Surat / Rohit Shah" in the incoming panel
+            // right above it. H.cust falls back to returning the id as the name,
+            // so treat that as "not found" and use the order's own fields.
+            const custName = (c.name && c.name !== o.cust) ? c.name : (o.custName || o.cust || '—');
+            const custSub = (o.cust && o.cust !== custName) ? o.cust : (c.city || o.custCity || '');
+            const repName = (c.rep && H.rep(c.rep).name) || o.repName || o.repId || '—';
+            return (
+              <tr key={o.id}><td className="crm-id">{o.id}</td><td>{custName}<div className="crm-muted" style={{ fontSize: 11 }}>{custSub}</div></td>
+          {showRep && <td className="crm-muted">{repName}</td>}<td className="crm-muted" style={{ fontSize: 12 }}>{o.date}</td>
           <td className="crm-muted">{o.items}</td>
           <td>{setStatus ?
             // A dropdown so the office can correct or change an order to ANY
@@ -642,7 +772,11 @@ function AdminReps({ st }) {
             <td>{isBlocked ? <Pill s="abandoned" label="Blocked" /> : <Pill s="active" label="Active" />}</td>
             <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{isBlocked ?
                     <button className="cbtn cbtn-primary cbtn-sm" onClick={() => st.restoreRep(r.id)}>Restore</button> :
-                    <button className="cbtn cbtn-ghost cbtn-sm" onClick={() => st.offboardRep(r.id, r.name)}>Block &amp; de-link customers</button>}</td></tr>);})}</tbody>
+                    <button className="cbtn cbtn-ghost cbtn-sm" onClick={() => st.offboardRep(r.id, r.name)}>Block &amp; de-link customers</button>}
+              {' '}
+              <button className="cbtn cbtn-ghost cbtn-sm" title="Generate a new password for this rep" onClick={() => st.resetRepPassword(r.id, r.name)}>Reset password</button>
+              {' '}
+              <button className="cbtn cbtn-ghost cbtn-sm" style={{ color: 'var(--ruby)' }} title="Delete this rep for good" onClick={() => st.deleteRep(r.id, r.name)}>Delete</button></td></tr>);})}</tbody>
           <tfoot><tr><td colSpan="9" style={{ padding: '12px 16px', fontWeight: 600 }}>Total payable</td>
             <td className="crm-amt" style={{ textAlign: 'right', padding: '12px 16px', color: 'var(--emerald-ink)', fontWeight: 700 }}>{H.inr(byRep.reduce((a, r) => a + r.comm, 0))}</td><td colSpan="2"></td></tr></tfoot>
         </table>
@@ -692,24 +826,46 @@ function CartsView({ carts, orders, editItems, removeCart, setDisc, editOrder, r
   const completed = orders || [];
   const abandoned = carts.filter((c) => c.status === 'abandoned');
   const openCarts = carts.filter((c) => c.status !== 'abandoned');
-  const Row = ({ c, kind }) => {const cu = H.cust(c.cust);const d = c.appliedDisc || 0;const net = Math.round(c.value * (1 - d / 100));return (
-      <tr><td className="crm-id">{c.id}</td>
-      <td>{cu.name}{c.note && <div className="lrow-note" style={{ marginTop: 4 }}>“{c.note}”</div>}</td>
-      <td className="crm-muted">{cu.city}</td>
-      <td className="crm-muted" style={{ fontSize: 12 }}>{cu.mobile}</td>
-      <td className="crm-muted">{H.rep(cu.rep).name}</td>
+  // Date shown per row: an order's placed date, a cart's last-activity date
+  // (updatedAt) — so staff can see how stale a cart is and whether a follow-up
+  // is still owed.
+  const fmtDate = (s) => { if (!s) return ''; try { const d = new Date(s); return isNaN(d.getTime()) ? s : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }); } catch (e) { return s; } };
+  const relDays = (s) => { if (!s) return ''; try { const n = Math.floor((Date.now() - new Date(s).getTime()) / 86400000); return n <= 0 ? 'today' : n === 1 ? 'yesterday' : n + 'd ago'; } catch (e) { return ''; } };
+  const Row = ({ c, kind }) => {const cu = H.cust(c.cust);const d = c.appliedDisc || 0;const net = Math.round(c.value * (1 - d / 100));
+    // Prefer the contact the backend resolved from the linked customer record
+    // (c.custName / c.custMobile / c.custCity). Else the CRM's own code-keyed
+    // lookup. Else the shopper's phone (c.persona). A cart with none of these
+    // was a true guest — nothing was captured to follow up.
+    const resolved = cu && cu.name && cu.name !== c.cust;
+    // If the cart carries only a phone (personaId) and no linked customer, still
+    // try to name it by matching that phone against the customer master.
+    const byPhone = (!resolved && !c.custName && c.persona)
+      ? CRM_CUSTOMERS.find((x) => normMobile(x.mobile) && normMobile(x.mobile) === normMobile(c.persona))
+      : null;
+    const mobile = c.custMobile || (cu && cu.mobile) || (byPhone && byPhone.mobile) || c.persona || '';
+    const city = c.custCity || (cu && cu.city) || (byPhone && byPhone.city) || '';
+    const custName = c.custName || (resolved ? cu.name : (byPhone ? byPhone.name : (c.persona ? 'App shopper' : 'Guest cart')));
+    const custSub = c.custCode || c.custCompany || (byPhone && byPhone.code) || (resolved ? (cu.city || '') : (c.persona || c.cust || ''));
+    const openRow = () => { if (kind === 'order') { editOrder && editOrder(c.id); } else { editItems && editItems(c.id); } };
+    const clickCell = { cursor: 'pointer' };
+    return (
+      <tr><td onClick={openRow} style={clickCell} title="View cart items"><span style={{ fontWeight: 600 }}>{custName}</span>{custSub && <div className="crm-muted" style={{ fontSize: 11 }}>{custSub}</div>}{c.note && <div className="lrow-note" style={{ marginTop: 4 }}>“{c.note}”</div>}</td>
+      <td className="crm-muted">{city || '—'}</td>
+      <td className="crm-muted" style={{ fontSize: 12 }}>{mobile ? <a href={'https://wa.me/91' + String(mobile).replace(/\D/g, '').slice(-10)} target="_blank" rel="noreferrer" style={{ color: 'inherit' }}>{mobile}</a> : '—'}</td>
+      <td className="crm-muted">{H.rep(cu && cu.rep).name}</td>
       <td><Pill s={c.status} label={statusLabel(c.status)} /></td>
+      <td className="crm-muted" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>{(() => { const ds = kind === 'order' ? c.date : c.updated; return ds ? <span title={ds}>{fmtDate(ds)}<div style={{ fontSize: 10.5, opacity: 0.75 }}>{relDays(ds)}</div></span> : '—'; })()}</td>
       <td className="crm-muted">{c.items}</td>
       <td className="crm-amt" style={{ textAlign: 'right' }}>{H.inr(net)}{d > 0 && <div className="crm-muted" style={{ fontSize: 11, textDecoration: 'line-through' }}>{H.inr(c.value)}</div>}</td>
       {kind !== 'order' && <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
         {setDisc && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, marginRight: 6 }}><input className="disc-input" style={{ width: 42 }} type="number" min="0" max="100" value={d || ''} placeholder="0%" onChange={(e) => setDisc(c.id, e.target.value)} />%</span>}
-        <button className="cbtn cbtn-ghost cbtn-sm" onClick={() => editItems(c.id)}>Edit</button>{' '}
+        <button className="cbtn cbtn-ghost cbtn-sm" onClick={() => editItems(c.id)}>View items</button>{' '}
         <button className="cbtn cbtn-ghost cbtn-sm" onClick={() => removeCart(c.id)}>Remove</button></td>}
       {kind === 'order' && <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
         <button className="cbtn cbtn-ghost cbtn-sm" onClick={() => editOrder && editOrder(c.id)}>Edit</button>{' '}
         <button className="cbtn cbtn-ghost cbtn-sm" onClick={() => removeOrder && removeOrder(c.id)}>Remove</button></td>}
     </tr>);};
-  const Head = () => <thead><tr><th>{TH("Ref")}</th><th>{TH("Customer")}</th><th>{TH("City")}</th><th>{TH("Mobile")}</th><th>{TH("Rep")}</th><th>{TH("Status")}</th><th>{TH("Items")}</th><th style={{ textAlign: 'right' }}>{TH("Value")}</th><th></th></tr></thead>;
+  const Head = () => <thead><tr><th>{TH("Customer")}</th><th>{TH("City")}</th><th>{TH("Mobile")}</th><th>{TH("Rep")}</th><th>{TH("Status")}</th><th>{TH("Date")}</th><th>{TH("Items")}</th><th style={{ textAlign: 'right' }}>{TH("Value")}</th><th></th></tr></thead>;
   return (
     <div className="crm-body">
       <PageHead title={title} sub={sub} />
@@ -1889,13 +2045,13 @@ function AdminPayments({ st }) {
 }
 
 function AddLeadForm({ st, onDone, noAssign }) {
-  const [f, setF] = useState({ name: '', city: '', mobile: '', gst: '', rep: '', note: '' });
+  const [f, setF] = useState({ name: '', contact: '', city: '', mobile: '', address: '', gst: '', rep: '', note: '' });
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState('');
   const set = (k, v) => setF((p) => ({ ...p, [k]: v }));
   const repName = (id) => { const r = CRM_REPS.find((x) => x.id === id); return r ? r.name : id; };
   const submit = () => {
-    if (!f.name.trim() || !f.city.trim() || !f.mobile.trim()) { setErr('Name, city and mobile are required.'); return; }
+    if (!f.name.trim() || !f.contact.trim() || !f.city.trim() || !f.mobile.trim()) { setErr('Company name, customer name, city and mobile are required.'); return; }
     if (f.mobile.replace(/\D+/g, '').length < 7) { setErr('That mobile number looks too short.'); return; }
     setErr('');setSaving(true);
     Promise.resolve(st.addLead(noAssign ? { ...f, rep: '' } : f)).
@@ -1917,9 +2073,11 @@ function AddLeadForm({ st, onDone, noAssign }) {
     <div className="crm-card" style={{ padding: 18, marginBottom: 16 }}>
       <div style={{ fontWeight: 600, marginBottom: 12 }}>Add a single lead{noAssign && <span className="crm-muted" style={{ fontWeight: 400, fontSize: 12 }}> · admin will assign to a rep</span>}</div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))', gap: 12 }}>
-        <input style={inp} placeholder="Lead name *" value={f.name} onChange={(e) => set('name', e.target.value)} />
+        <input style={inp} placeholder="Company name *" value={f.name} onChange={(e) => set('name', e.target.value)} />
+        <input style={inp} placeholder="Customer name *" value={f.contact} onChange={(e) => set('contact', e.target.value)} />
         <input style={inp} placeholder="City *" value={f.city} onChange={(e) => set('city', e.target.value)} />
         <input style={inp} placeholder="Mobile *" value={f.mobile} onChange={(e) => set('mobile', e.target.value)} />
+        <input style={inp} placeholder="Address (optional)" value={f.address} onChange={(e) => set('address', e.target.value)} />
         <input style={inp} placeholder="GST / PAN (optional)" value={f.gst} onChange={(e) => set('gst', e.target.value)} />
         {!noAssign &&
         <select style={inp} value={f.rep} onChange={(e) => set('rep', e.target.value)}>
@@ -2047,9 +2205,42 @@ function OfficeLeads({ st }) {
 
 }
 
+// The pipeline's Note cell. Typed locally and saved on blur (or Enter) rather
+// than on every keystroke — a lead note is a sentence, not a toggle, and one PUT
+// per character would be a write storm. The lead already carries `note`; nothing
+// on the pipeline screen offered a way to fill it in.
+function LeadNoteCell({ lead, onSave }) {
+  const [text, setText] = useState(lead.note || '');
+  // Follow the row when the note changes underneath us (another tab, a reload),
+  // but never while this cell is being typed into.
+  const [editing, setEditing] = useState(false);
+  React.useEffect(() => { if (!editing) setText(lead.note || ''); }, [lead.note, editing]);
+  const commit = () => {
+    setEditing(false);
+    const next = text.trim();
+    if (next === (lead.note || '')) return;
+    onSave(next);
+  };
+  return (
+    <input
+      className="disc-input"
+      style={{ width: 150, textAlign: 'left' }}
+      placeholder="Add a note…"
+      title={text || 'Add a note'}
+      value={text}
+      onFocus={() => setEditing(true)}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur(); }}
+    />);
+
+}
+
 function Pipeline({ st, repId }) {
   const stages = window.CRM_STAGES || [];
   const [repFilter, setRepFilter] = useState('');
+  const [cityFilter, setCityFilter] = useState('');
+  const [search, setSearch] = useState('');
   const [flash, setFlash] = useState('');
   // Move a lead's stage and, if that graduated it into a customer, say so.
   const moveStage = (id, stage) => Promise.resolve(st.setStage(id, stage)).then((saved) => {
@@ -2058,15 +2249,42 @@ function Pipeline({ st, repId }) {
       setTimeout(() => setFlash(''), 4500);
     }
   });
-  const leads = (st.leads || []).filter((l) => (!repId || l.rep === repId) && !l.flagged && (repId || !repFilter || l.rep === repFilter)).slice().sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  // Scope first (by rep), then derive the city list from that scope so the city
+  // dropdown only ever offers cities that exist for the current view, then apply
+  // the chosen city. Works for both the admin (all reps) and a rep's own pipeline.
+  const scoped = (st.leads || []).filter((l) => (!repId || l.rep === repId) && !l.flagged && (repId || !repFilter || (repFilter === '__none' ? !l.rep : l.rep === repFilter)));
+  const cities = [...new Set(scoped.map((l) => l.city).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  // Free-text search across the lead (company) name, the customer (contact)
+  // name, the city and the mobile — case-insensitive substring.
+  const q = search.trim().toLowerCase();
+  const leads = scoped
+    .filter((l) => !cityFilter || l.city === cityFilter)
+    .filter((l) => !q || [l.name, l.contact, l.city, l.mobile].some((v) => (v || '').toLowerCase().indexOf(q) !== -1))
+    .slice().sort((a, b) => (a.name || '').localeCompare(b.name || ''));
   const stageMeta = (id) => stages.find((s) => s.id === id) || { label: '?', short: '?' };
   // "Overdue" is measured against the actual date. This was pinned to
   // 2026-06-17, so every follow-up looked on time however long it sat.
   const today = new Date().toISOString().slice(0, 10);
   const [showAdd, setShowAdd] = useState(false);
+  const [bulkRep, setBulkRep] = useState('');
   const fileRef = React.useRef(null);
+  // Bulk upload: if a rep is chosen in "Assign all to", every uploaded lead goes
+  // to that rep; otherwise the file's Rep ID column / city routing decides.
   const onBulk = (e) => {const f = e.target.files && e.target.files[0];if (!f) return;
-    st.bulkLeads(f);e.target.value = '';};
+    st.bulkLeads(f, false, bulkRep || undefined);e.target.value = '';};
+  // Assign the leads currently shown (after search / city filter) to the chosen
+  // rep — the one-click fix for a file uploaded without rep ids.
+  const assignShown = () => {
+    if (!bulkRep) { alert('First choose a rep in “Assign all to”.'); return; }
+    const ids = leads.map((l) => l.id);
+    if (!ids.length) { alert('No leads shown to assign.'); return; }
+    const repName = (window.CRM_REPS || []).find((r) => r.id === bulkRep);
+    if (!confirm('Assign all ' + ids.length + ' shown lead(s) to ' + (repName ? repName.name : bulkRep) + '?')) return;
+    Promise.resolve(st.reassignLeads(ids, bulkRep)).then(() => {
+      setFlash('✓ ' + ids.length + ' lead(s) assigned to ' + (repName ? repName.name : bulkRep) + '.');
+      setTimeout(() => setFlash(''), 4000);
+    });
+  };
   return (
     <div className="crm-body">
       <PageHead title={repId ? 'My pipeline & follow-ups' : 'Customer pipeline'} sub={repId ? 'Track each lead through the lifecycle' : 'All reps · lifecycle stage of every lead'} />
@@ -2078,6 +2296,7 @@ function Pipeline({ st, repId }) {
         <span style={{ fontWeight: 700, fontSize: 13 }}>View pipeline for:</span>
         <select className="disc-input" style={{ width: 220, textAlign: 'left' }} value={repFilter} onChange={(e) => setRepFilter(e.target.value)}>
           <option value="">All reps</option>
+          <option value="__none">— Unassigned only —</option>
           {(window.CRM_REPS || []).map((r) => <option key={r.id} value={r.id}>{r.name}{r.region ? ' · ' + r.region : ''}</option>)}
         </select>
         {repFilter && <span className="crm-muted" style={{ fontSize: 12.5 }}>{leads.length} customer{leads.length === 1 ? '' : 's'} · {leads.filter((l) => l.stage < 6 && l.stage > 0 && l.followUp < today).length} follow-up(s) due — ready for your weekly call.</span>}
@@ -2094,6 +2313,17 @@ function Pipeline({ st, repId }) {
         <button className="cbtn cbtn-ghost cbtn-sm" onClick={downloadLeadTemplate}>↓ Template</button>
       </div>}
 
+      {!repId &&
+      <div style={{ display: 'flex', gap: 10, marginBottom: 16, flexWrap: 'wrap', alignItems: 'center', padding: '10px 14px', background: 'var(--surface-2,#f6f3ec)', border: '1px solid var(--divider,#e6e0d2)', borderRadius: 10 }}>
+        <span style={{ fontWeight: 700, fontSize: 13 }}>Assign all to rep:</span>
+        <select className="disc-input" style={{ width: 230, textAlign: 'left' }} value={bulkRep} onChange={(e) => setBulkRep(e.target.value)}>
+          <option value="">— choose a rep —</option>
+          {(window.CRM_REPS || []).map((r) => <option key={r.id} value={r.id}>{r.name} · {r.id}{r.region ? ' · ' + r.region : ''}</option>)}
+        </select>
+        <span className="crm-muted" style={{ fontSize: 12.5 }}>Set this, then <b>Bulk upload</b> — every uploaded lead goes to this rep. Or apply it to leads already on screen:</span>
+        <button className="cbtn cbtn-accent cbtn-sm" disabled={!bulkRep || !leads.length} onClick={assignShown}>Assign {leads.length} shown lead(s) to this rep</button>
+      </div>}
+
       {!repId && showAdd &&
       <AddLeadForm st={st} onDone={() => setShowAdd(false)} />}
 
@@ -2106,14 +2336,29 @@ function Pipeline({ st, repId }) {
           </div>);})}
       </div>
 
+      <div style={{ display: 'flex', gap: 10, marginBottom: 14, alignItems: 'center', flexWrap: 'wrap' }}>
+        <input className="disc-input" style={{ width: 280, textAlign: 'left' }} type="search"
+          placeholder="🔍 Search lead or customer name, city…" value={search} onChange={(e) => setSearch(e.target.value)} />
+        {search && <button className="cbtn cbtn-ghost cbtn-sm" onClick={() => setSearch('')}>Clear search</button>}
+        <span style={{ fontWeight: 700, fontSize: 13, marginLeft: 6 }}>Filter by city</span>
+        <select className="disc-input" style={{ width: 180, textAlign: 'left' }} value={cityFilter} onChange={(e) => setCityFilter(e.target.value)}>
+          <option value="">All cities ({cities.length})</option>
+          {cities.map((c) => <option key={c} value={c}>{c} ({scoped.filter((l) => l.city === c).length})</option>)}
+        </select>
+        {cityFilter && <button className="cbtn cbtn-ghost cbtn-sm" onClick={() => setCityFilter('')}>Clear</button>}
+        {(search || cityFilter) && <span className="crm-muted" style={{ fontSize: 12.5 }}>{leads.length} match{leads.length === 1 ? '' : 'es'}</span>}
+      </div>
+
       <div className="crm-card">
-        <table className="crm-table" style={{ minWidth: 920 }}>
-          <thead><tr><th>{TH("Lead")}</th><th>{TH("City")}</th>{!repId && <th>{TH("Rep")}</th>}<th>{TH("Source")}</th><th style={{ minWidth: 230 }}>{TH("Stage")}</th><th>{TH("Next follow-up")}</th><th></th></tr></thead>
+        <table className="crm-table" style={{ minWidth: 1080 }}>
+          <thead><tr><th>{TH("Lead")}</th><th>{TH("Customer")}</th><th>{TH("City")}</th><th>{TH("Note")}</th>{!repId && <th>{TH("Rep")}</th>}<th>{TH("Source")}</th><th style={{ minWidth: 230 }}>{TH("Stage")}</th><th>{TH("Next follow-up")}</th><th></th></tr></thead>
           <tbody>{leads.map((l) => {const overdue = l.stage < 6 && l.stage > 0 && l.followUp < today;const closed = l.stage === 0;return (
                 <tr key={l.id} style={{ opacity: closed ? 0.55 : 1 }}>
               <td>{l.name}<div className="crm-muted" style={{ fontSize: 11 }}>{l.mobile}</div>
                 {l.customerCode && <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--emerald-ink)', marginTop: 2 }}>✓ In customer book · {l.customerCode}</div>}</td>
+              <td className="crm-muted">{l.contact || '—'}</td>
               <td className="crm-muted">{l.city}</td>
+              <td><LeadNoteCell lead={l} onSave={(note) => st.patchLead(l.id, { note })} /></td>
               {!repId && <td>
                 <select className="disc-input" style={{ width: 118, textAlign: 'left' }} value={l.rep || ''} onChange={(e) => st.reassignLead(l.id, e.target.value)}>
                   <option value="">— Unassigned —</option>
@@ -2147,9 +2392,11 @@ function Pipeline({ st, repId }) {
                     {l.stage === 6 && <Pill s="active" label="Active buyer" />}
                     <button className="cbtn cbtn-ghost cbtn-sm" style={{ marginLeft: 6, color: 'var(--ruby)' }} onClick={() => {if (confirm('Mark ' + l.name + ' as Not interested and close this lead?')) st.setStage(l.id, 0);}}>Not interested</button>
                   </React.Fragment>}
+                {crmAuthRole() === 'admin' &&
+                  <button className="cbtn cbtn-ghost cbtn-sm" style={{ marginLeft: 6, color: 'var(--ruby)' }} title="Delete this lead permanently" onClick={() => st.deleteLead(l.id, l.name)}>Delete</button>}
               </td>
             </tr>);})}
-            {leads.length === 0 && <tr><td colSpan={repId ? 6 : 7} className="crm-muted" style={{ padding: '14px 16px' }}>No leads in the pipeline.</td></tr>}
+            {leads.length === 0 && <tr><td colSpan={repId ? 7 : 8} className="crm-muted" style={{ padding: '14px 16px' }}>{cityFilter ? 'No leads in ' + cityFilter + '.' : 'No leads in the pipeline.'}</td></tr>}
           </tbody>
         </table>
       </div>
@@ -2660,6 +2907,9 @@ function mapCustomer(c) {
   return {
     id: c.code || c.id,
     name: c.name,
+    contact: c.contact || '',
+    notes: c.notes || '',
+    address: c.shipAddress || '',
     city: c.city || '',
     pincode: c.pincode || '',
     gst: c.gstin || '',
@@ -3074,8 +3324,11 @@ function CRM() {
         })));
       });
       // Customers + carts, straight from the DB, so their counts/tables are live.
+      // Replace the built-in sample rows with whatever the server has — even an
+      // empty list — so leftover demo customers (which aren't in the DB and so
+      // can't be deleted) don't linger on screen once the real data has loaded.
       authedGet('/customers').then((rows) => {
-        if (!Array.isArray(rows) || !rows.length) return;
+        if (!Array.isArray(rows)) return; // only keep samples if the call itself failed
         setCustomers(rows.map(mapCustomer));
       });
       // The pipeline. This was the one screen still reading its rows from the
@@ -3084,8 +3337,8 @@ function CRM() {
       authedGet('/leads').then((rows) => {
         if (!Array.isArray(rows)) return;
         setLeads(rows.map((l) => ({
-          id: l.id, name: l.name, city: l.city || '', mobile: l.mobile || '', gst: l.gst || '',
-          rep: l.rep || '', stage: typeof l.stage === 'number' ? l.stage : 1, followUp: l.followUp || '',
+          id: l.id, name: l.name, contact: l.contact || '', city: l.city || '', mobile: l.mobile || '', gst: l.gst || '',
+          address: l.address || '', rep: l.rep || '', stage: typeof l.stage === 'number' ? l.stage : 1, followUp: l.followUp || '',
           assigned: !!l.assigned, note: l.note || '', flagged: !!l.flagged,
           flagName: l.flagName || '', flagBy: l.flagBy || '', customerCode: l.customerCode || '',
         })));
@@ -3141,9 +3394,12 @@ function CRM() {
     addCustomer: (rep, c) =>
     crmApiJson('POST', '/customers', {
       name: c.name,
+      contact: c.contact || undefined,
+      notes: c.notes || undefined,
       phone: c.mobile,
       city: c.city || undefined,
       pincode: c.pincode || undefined,
+      shipAddress: c.address || undefined,
       gstin: c.gst && c.gst !== '—' ? c.gst : undefined,
       shopPhoto: c.photo || undefined,
       geo: c.geo || undefined,
@@ -3154,6 +3410,22 @@ function CRM() {
       const row = mapCustomer(res.data);
       setCustomers((cs) => [row, ...cs.filter((x) => x.id !== row.id)]);
       if (rep && !res.data.deduped) setNewAdds((m) => ({ ...m, [rep]: (m[rep] || 0) + 1 }));
+      return res.data;
+    }),
+    // Remove a customer for good. The console could only ever *suspend* a
+    // login, so a shop typed in by mistake — or a row created while testing —
+    // stayed on the master forever. The server takes their carts, orders,
+    // receipts, enquiries and login with them; there is no undo, so the button
+    // asks first.
+    deleteCustomer: (id) =>
+    crmApiJson('DELETE', '/customers/' + encodeURIComponent(id)).
+    then((res) => {
+      // A row that isn't on the server (e.g. a leftover demo/sample customer that
+      // was never saved) has nothing to delete — just drop it from the screen
+      // instead of erroring with "Customer not found".
+      const notOnServer = !res.ok && res.data && /not found/i.test(res.data.error || '');
+      if (!res.ok && !notOnServer) throw new Error((res.data && res.data.error) || 'Could not delete the customer.');
+      setCustomers((cs) => cs.filter((c) => c.id !== id));
       return res.data;
     }),
     // Add a rep = create a login account (so they can actually sign in and get
@@ -3301,6 +3573,16 @@ function CRM() {
     },
     setStage: (id, stage) => st.patchLead(id, { stage }),
     setFollowUp: (id, followUp) => st.patchLead(id, { followUp }),
+    // Delete a lead outright (admin only in the UI). Removes it from the
+    // pipeline for good so it is never re-prospected. Waits for the server to
+    // confirm before dropping the row, so a failed delete leaves it in place.
+    deleteLead: (id, name) => {
+      if (!confirm('Delete lead “' + (name || id) + '” permanently? It is removed from the pipeline and cannot be undone.')) return;
+      crmApiJson('DELETE', '/leads/' + encodeURIComponent(id)).
+      then((res) => { if (!res.ok) throw new Error((res.data && res.data.error) || 'Could not delete the lead.');
+        setLeads((ls) => ls.filter((l) => l.id !== id)); }).
+      catch((ex) => alert(ex.message || 'Could not delete the lead.'));
+    },
     // Add one lead and persist it. Returns a promise resolving to
     // { lead, flagged } so the form can confirm success, name the rep it was
     // routed to, or warn on a duplicate — instead of firing blind and closing.
@@ -3314,8 +3596,8 @@ function CRM() {
       // Flagged queue for review and never auto-assigned to a rep.
       const rep = flagMatch ? '' : (f.rep || (window.CRM_CITY_REP || {})[f.city] || '');
       const lead = {
-        id: newId, name: f.name.trim(), city: f.city.trim(), mobile: f.mobile.trim(),
-        gst: (f.gst || '').trim(), rep, stage: 1, followUp,
+        id: newId, name: f.name.trim(), contact: (f.contact || '').trim(), city: f.city.trim(), mobile: f.mobile.trim(),
+        address: (f.address || '').trim(), gst: (f.gst || '').trim(), rep, stage: 1, followUp,
         assigned: !flagMatch && !!f.rep, note: (f.note || '').trim(),
         flagged: !!flagMatch, flagName: flagMatch ? flagMatch.name : '', flagBy: flagMatch ? flagMatch._by : '',
       };
@@ -3331,29 +3613,42 @@ function CRM() {
       }).
       catch((ex) => { setLeads((ls) => ls.filter((l) => l.id !== newId)); throw ex; }); // roll back the optimistic row
     },
-    // Bulk lead upload (CSV or Excel). Columns: Name, City, Mobile, GST, Rep,
-    // Note (see LEAD_COLUMNS / the downloadable template). Rows matching an
-    // existing customer are flagged for review; the rest are created and, unless
-    // noAssign (Back Office holds them for the admin), routed to their city rep.
-    bulkLeads: (file, noAssign) => {
+    // Bulk lead upload (CSV or Excel). Columns: Company Name, Customer Name,
+    // City, Mobile, Address, GST, Rep, Special Notes (see LEAD_COLUMNS / the
+    // downloadable template). Rows matching an existing customer are flagged for
+    // review; the rest are created and, unless noAssign (Back Office holds them
+    // for the admin), routed to their city rep.
+    bulkLeads: (file, noAssign, forceRep) => {
       const ext = (file.name.split('.').pop() || '').toLowerCase();
       const followUp = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
+      // Match a rep id from the file to a real CRM rep, case-insensitively, so
+      // "Rep-206", "rep-206" and "REP-206" all land on the same rep.
+      const canonRep = (raw) => {
+        const q = String(raw || '').trim().toLowerCase();
+        if (!q) return '';
+        const hit = (window.CRM_REPS || []).find((r) => String(r.id).toLowerCase() === q);
+        return hit ? hit.id : '';
+      };
       const load = (rows) => {
         const created = []; let flaggedN = 0; const base = Date.now();
         rows.forEach((r, i) => {
           if (i === 0) return; // header row
-          const name = String(r[0] || '').trim();
-          const city = String(r[1] || '').trim();
-          if (!name || !city) return; // Name + City are the minimum
-          const mobile = String(r[2] || '').trim();
-          const gst = String(r[3] || '').trim();
-          const note = String(r[5] || '').trim();
+          const name = String(r[0] || '').trim();    // Company Name
+          const contact = String(r[1] || '').trim(); // Customer Name (contact person)
+          const city = String(r[2] || '').trim();
+          if (!name || !city) return; // Company Name + City are the minimum
+          const mobile = String(r[3] || '').trim();
+          const address = String(r[4] || '').trim();
+          const gst = String(r[5] || '').trim();
+          const note = String(r[7] || '').trim();
           const id = 'LD-' + (base + i);
           const fm = masterMatch(gst, name, city, mobile);
-          if (fm) { flaggedN++; created.push({ id, name, city, mobile, gst, rep: '', stage: 1, followUp, assigned: false, note, flagged: true, flagName: fm.name, flagBy: fm._by }); return; }
-          const repId = noAssign ? '' : String(r[4] || '').trim();
+          if (fm) { flaggedN++; created.push({ id, name, contact, city, mobile, address, gst, rep: '', stage: 1, followUp, assigned: false, note, flagged: true, flagName: fm.name, flagBy: fm._by }); return; }
+          // "Assign all to rep" (forceRep) wins; else the file's Rep ID column
+          // (case-insensitive); else auto-forward by city — unless noAssign.
+          const repId = forceRep ? forceRep : (noAssign ? '' : canonRep(r[6]));
           const rep = repId || (noAssign ? '' : (window.CRM_CITY_REP || {})[city] || '');
-          created.push({ id, name, city, mobile, gst, rep, stage: 1, followUp, assigned: !!repId, note, flagged: false, flagName: '', flagBy: '' });
+          created.push({ id, name, contact, city, mobile, address, gst, rep, stage: 1, followUp, assigned: !!repId, note, flagged: false, flagName: '', flagBy: '' });
         });
         if (created.length === 0) { alert('No valid rows found. The file needs a header row, then Name + City (at least) in each row. Download the template for the exact format.'); return; }
         setLeads((ls) => [...created, ...ls]); // optimistic
@@ -3502,6 +3797,43 @@ function CRM() {
       setRepBlocked((m) => ({ ...m, [id]: false }));
       if (rep && rep.userId) crmApi('PUT', '/users/' + rep.userId, { active: true });
     },
+    // Reset a rep's password — generates a fresh one on the server and shows it
+    // once. Use when a rep lost the password from when they were created.
+    resetRepPassword: (id, name) => {
+      const rep = (reps || []).find((r) => r.id === id);
+      if (!rep || !rep.userId) { alert('This rep has no login to reset.'); return; }
+      if (!confirm('Reset the password for “' + name + '”?\n\nA new password is generated and their old one stops working immediately.')) return;
+      crmApiJson('POST', '/users/' + encodeURIComponent(rep.userId) + '/reset-password').
+      then((res) => { if (!res.ok) throw new Error((res.data && res.data.error) || 'Could not reset the password.');
+        alert('✓ New password for ' + name + '.\n\nLogin ID: ' + (res.data.username || rep.id) + '\nPassword: ' + res.data.password + '\n\nShare these with the rep — the password is shown only once.'); }).
+      catch((ex) => alert(ex.message || 'Could not reset the password.'));
+    },
+    // Delete a rep for good (admin only). Removes their login AND their CRM rep
+    // record from the server; any customers/orders they held are un-linked
+    // (become open for any rep). Unlike Block, this cannot be undone — so it asks.
+    //
+    // Deletes through /reps/<repId>, not /users/<userId>: the rep directory is a
+    // merge of the Rep table (LMS-onboarded hires) and the login accounts, so
+    // removing only the login left the hire row behind and the rep walked back
+    // onto the screen at the next refresh. A rep with no login at all was never
+    // deleted anywhere — the row vanished until the page was reloaded.
+    deleteRep: (id, name) => {
+      if (!confirm('Delete rep “' + name + '” permanently?\n\nThis removes their login for good and un-links their customers (which become open for any rep to solicit). It cannot be undone.')) return;
+      const dropLocal = () => {
+        setReps((rs) => rs.filter((r) => r.id !== id));
+        setCustomers((cs) => cs.map((c) => c.rep === id ? { ...c, rep: '' } : c));
+        try { if (Array.isArray(window.CRM_REPS)) { const i = window.CRM_REPS.findIndex((x) => x.id === id); if (i !== -1) window.CRM_REPS.splice(i, 1); } } catch (e) {}
+      };
+      crmApiJson('DELETE', '/reps/' + encodeURIComponent(id)).
+      then((res) => {
+        // Nothing on the server behind this row (a leftover seed/demo rep) —
+        // dropping it from the screen is the whole job.
+        const notOnServer = !res.ok && res.data && /no rep with that id/i.test(res.data.error || '');
+        if (!res.ok && !notOnServer) throw new Error((res.data && res.data.error) || 'Could not delete the rep.');
+        dropLocal();
+      }).
+      catch((ex) => alert(ex.message || 'Could not delete the rep.'));
+    },
     delinkCustomer: (id) => {
       crmApiJson('PUT', '/customers/' + id, { repId: '' }).
       then((res) => {if (!res.ok) throw new Error((res.data && res.data.error) || 'Could not de-link that customer.');
@@ -3509,6 +3841,9 @@ function CRM() {
       catch((ex) => alert(ex.message));
     },
     reassignLead: (id, rep) => st.patchLead(id, { rep, assigned: !!rep }),
+    // Reassign many leads at once (e.g. a whole city or a filtered list) to one
+    // rep — used by "Assign N shown leads to this rep" in the pipeline.
+    reassignLeads: (ids, rep) => Promise.all((ids || []).map((id) => st.patchLead(id, { rep, assigned: !!rep }))),
     leaders,
     // Escalation contacts persist to the server; the server assigns the real id.
     addLeader: (lr) => {
@@ -3555,6 +3890,18 @@ function CRM() {
 
   const curNav = NAV[role].find((n) => n.id === page) || {};
   const curLabel = curNav.k ? CT(curNav.k, curNav.label) : curNav.label;
+
+  // Tell Mira which screen this is, so a question about "this order" or "this
+  // customer" is answered rather than queried back. The shim reads it. Only
+  // what the operator already has in front of them.
+  React.useEffect(() => {
+    const counts = [];
+    if (page === 'orders' || page === 'carts') counts.push(`${(orders || []).length} orders, ${(carts || []).length} carts`);
+    if (page === 'customers' || page === 'master') counts.push(`${(customers || []).length} customers`);
+    if (page === 'rfq' || page === 'queries') counts.push(`${(queries || []).length} enquiries`);
+    window.__miraPage = `Eurostar CRM — ${curLabel || page} screen, signed in as ${ROLE_CHIP[role] || role}` +
+      (counts.length ? ` · ${counts.join(' · ')}` : '');
+  }, [page, curLabel, role, orders, carts, customers, queries]);
 
   return (
     <div className="crm-shell">

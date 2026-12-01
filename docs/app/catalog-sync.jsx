@@ -72,6 +72,8 @@
     getJson('/admin/catalog/shapes'),
     getJson('/admin/splash'),
     getJson('/admin/pricing-overrides'),
+    getJson('/admin/settings/rules'),
+    getJson('/admin/content'),
   ])
     .then(function (res) {
       var cat = res[0];
@@ -85,11 +87,35 @@
       var extraShapes = res[8];
       var splash = res[9];
       var pricingOvr = res[10];
+      var storeRules = res[11];
+      var siteContent = res[12];
+
+      // Admin > Content: hero copy, testimonials, footer line and business
+      // hours. The panel has always saved these, but no screen ever read them
+      // back — the shop kept showing the copy baked into the page, so editing
+      // them changed nothing a customer could see. Published for the home and
+      // footer to use; anything the operator leaves blank keeps the built-in
+      // wording rather than emptying the page.
+      if (siteContent && typeof siteContent === 'object') {
+        window.EUROSTAR_CONTENT = siteContent;
+        mirrorToLocal('eurostar-site-content-v1', siteContent);
+        try { window.dispatchEvent(new CustomEvent('eurostar-content-ready')); } catch (e) {}
+      }
 
       // Prices, pieces-per-packet and add/remove-size edits made in
       // Admin > Pricing. Loaded before the pads render so a saved edit is live.
       if (pricingOvr && typeof pricingOvr === 'object' && window.setPricingOverrides) {
         window.setPricingOverrides(pricingOvr);
+      }
+
+      // Admin > Settings > Languages. The picker used to offer all seven
+      // regardless, so switching one off in Admin changed nothing a customer
+      // could see. Published here for the shell's language switcher to filter
+      // on; an absent or empty list keeps every language rather than leaving
+      // the shop with no way to read itself.
+      if (storeRules && typeof storeRules === 'object' && Array.isArray(storeRules.languages)) {
+        window.EUROSTAR_LANGS = storeRules.languages.slice();
+        mirrorToLocal('eurostar-store-langs-v1', storeRules.languages);
       }
 
       mirrorToLocal('eurostar-cat-thumbs-v1', catThumbs);
@@ -125,10 +151,23 @@
           });
         });
       }
+      // Colours retired from a category. The backend overlay is add-only and
+      // still holds the OLD Ice Cut price-tier cards (White / Normal / Special 1 /
+      // Special 2 / Paraiba) from before the 24 G-code overhaul, so they re-appear
+      // on top of the real colours (24 → 29). Strip them here so customers only
+      // see the G-codes. The G-codes carry the tier internally for pricing.
+      var DEPRECATED_COLORS = { icecut: ['white', 'normal', 'special1', 'special2', 'paribas',
+        'g01', 'g02', 'g13', 'g27', 'g29', 'g41'] };
+      Object.keys(DEPRECATED_COLORS).forEach(function (key) {
+        if (!COLORS_BY_CATEGORY[key]) return;
+        COLORS_BY_CATEGORY[key] = COLORS_BY_CATEGORY[key].filter(function (c) {
+          return DEPRECATED_COLORS[key].indexOf(c.id) === -1;
+        });
+      });
       // Shapes retired from a category. The backend catalog overlay is add-only
       // and still holds these from an earlier seeding, so filter them out here
       // (and strip any that already leaked into the built-in list).
-      var DEPRECATED_SHAPES = { laser: ['invisible-square', 'leaf'] };
+      var DEPRECATED_SHAPES = { laser: ['invisible-square', 'leaf'], icecut: ['oblong', 'square', 'round', 'marquise'] };
       Object.keys(DEPRECATED_SHAPES).forEach(function (key) {
         if (!SHAPES_BY_CATEGORY[key]) return;
         DEPRECATED_SHAPES[key].forEach(function (sid) {
@@ -184,6 +223,11 @@
       }
       keepSheetShapes('whitefancy', shapesOfTable(window.WHITEFANCY_SHAPES_BY_GRADE));
       keepSheetShapes('polki', shapesOfTable(window.POLKI_SHAPES_BY_GRADE));
+      // Moissanite "Alphabet" (DEF White A–Z letters) is a sheet-driven shape,
+      // not one the operator adds/removes in Admin > Catalog — keep it so the
+      // backend catalog list never drops it. (Grade-scoped to DEF in the browse
+      // screen so it only shows under DEF White.)
+      keepSheetShapes('moissanite', window.moissAlphabetSizes ? ['alphabet'] : []);
       keepSheetShapes('labgrown', []
         .concat(window.LABGROWN_SHAPES || [])
         .concat(window.LABCORUNDUM_SHAPES || [])
@@ -191,6 +235,36 @@
 
       if (cat && Array.isArray(cat.categories) && cat.categories.length) {
         var mapped = cat.categories.map(toClientCategory);
+        // The "Pre Drilled Zirconia Stones" category is code-driven — its custom
+        // order pad keys on category.id === 'predrilled' — and is not managed in
+        // Admin > Catalog. The backend list would otherwise drop it, so re-insert
+        // the hardcoded entry right after Colour CZ.
+        var predrilledCat = CATEGORIES.filter(function (c) { return c.id === 'predrilled'; })[0];
+        var mappedPd = mapped.filter(function (c) { return c.id === 'predrilled'; })[0];
+        if (mappedPd) {
+          // Admin may also carry a 'predrilled' category; force the code-driven
+          // behaviour (skip the grade step; the custom stone pad renders).
+          mappedPd.skipGrade = true;
+          if (predrilledCat && predrilledCat.short) mappedPd.short = predrilledCat.short;
+        } else if (predrilledCat) {
+          var czIdx = mapped.map(function (c) { return c.id; }).indexOf('cz');
+          if (czIdx >= 0) mapped.splice(czIdx + 1, 0, predrilledCat);
+          else mapped.push(predrilledCat);
+        }
+        // Ice Cut has a single grade; force the grade step to be skipped (the
+        // backend category may not carry the flag). The colour step is first.
+        var mappedIce = mapped.filter(function (c) { return c.id === 'icecut'; })[0];
+        if (mappedIce) mappedIce.skipGrade = true;
+        // Lab Grown Diamonds is code-driven (custom LabDiamondOrderPad, Round
+        // priced per carat, other shapes on request) and not managed in Admin >
+        // Catalog, so the backend list would drop it. Re-insert the hardcoded
+        // entry right before Lab Grown / Created.
+        var labDiamondCat = CATEGORIES.filter(function (c) { return c.id === 'labdiamond'; })[0];
+        if (labDiamondCat && !mapped.some(function (c) { return c.id === 'labdiamond'; })) {
+          var lgIdx = mapped.map(function (c) { return c.id; }).indexOf('labgrown');
+          if (lgIdx >= 0) mapped.splice(lgIdx, 0, labDiamondCat);
+          else mapped.push(labDiamondCat);
+        }
         Array.prototype.splice.apply(CATEGORIES, [0, CATEGORIES.length].concat(mapped));
       }
 
@@ -205,10 +279,53 @@
           if (!Array.isArray(extra) || !extra.length) return;
           var existing = GRADES_BY_CATEGORY[key] || [];
           var seen = {};
-          existing.forEach(function (g) { seen[g.id] = true; });
-          GRADES_BY_CATEGORY[key] = existing.concat(extra.filter(function (g) { return g && g.id && !seen[g.id]; }));
+          var norm = function (s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ''); };
+          existing.forEach(function (g) { if (g) { seen[g.id] = true; seen['n:' + norm(g.name)] = true; } });
+          // Skip a backend grade already provided as a built-in (matched by id OR
+          // by name) so the same style never shows twice.
+          GRADES_BY_CATEGORY[key] = existing.concat(extra.filter(function (g) {
+            return g && g.id && !seen[g.id] && !seen['n:' + norm(g.name)];
+          }));
         });
       }
+
+      // Fancy Jewellery Bracelets — authoritative per-piece prices.
+      // These grades are created in Admin (backend KV) with placeholder prices;
+      // the real ₹/pc is set here so the storefront card ("from ₹X/pc") and the
+      // order price are correct regardless of the backend id. Matching is by a
+      // distinctive token found in the grade's name or id, so it still applies
+      // if a category name carries extra words or different spacing/case.
+      // Keep this in sync with the price list Eurostar publishes.
+      var BRACELET_PC_PRICE = [
+        { token: 'rolex',    price: 500 },
+        { token: 'cartier',  price: 750 },
+        { token: 'matrix',   price: 750 },
+        { token: 'obsidian', price: 500 },
+        { token: 'omega',    price: 250 },
+        { token: 'alpha',    price: 250 },
+        { token: 'rakhi',    price: 200 },  // Designer Rakhi (double lock)
+        { token: 'halo',     price: 750 },  // Magnetic Halo
+        { token: 'crimson',  price: 500 },  // Crimson (PU flat)
+        { token: 'gents',    price: 750 },  // Gents Heavy (braided)
+      ];
+      // Build NEW grade objects rather than mutating the ones the API returned
+      // (those may be frozen — assigning to a frozen object throws in strict
+      // mode, which would reject this whole promise and drop every synced
+      // grade). Wrapped in try/catch so a price tweak can never break the sync.
+      try {
+        GRADES_BY_CATEGORY.bracelet = (GRADES_BY_CATEGORY.bracelet || []).map(function (g) {
+          if (!g) return g;
+          var hay = ((g.name || '') + ' ' + (g.id || '')).toLowerCase();
+          for (var i = 0; i < BRACELET_PC_PRICE.length; i++) {
+            if (hay.indexOf(BRACELET_PC_PRICE[i].token) !== -1) {
+              var ng = Object.assign({}, g, { basePrice: BRACELET_PC_PRICE[i].price, unit: 'pc' });
+              delete ng.fromText;
+              return ng;
+            }
+          }
+          return g;
+        });
+      } catch (e) { /* never let pricing break the catalogue */ }
 
       // eslint-disable-next-line no-console
       console.log('[Eurostar] catalogue synced —', CATEGORIES.length, 'categories,', PRODUCTS.length, 'products');

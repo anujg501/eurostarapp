@@ -191,8 +191,11 @@ export default function ApplyScreen({ navigation }: any) {
                 onChangeText={setEmail}
                 placeholder="you@email.com"
                 placeholderTextColor={theme.meta}
-                keyboardType="email-address"
+                // Same reason as the login screen: the email keyboard mode
+                // suppresses the caret, so this field uses the plain keyboard.
                 autoCapitalize="none"
+                autoCorrect={false}
+                autoComplete="email"
               />
             </View>
           )}
@@ -257,7 +260,7 @@ export default function ApplyScreen({ navigation }: any) {
         </ScrollView>
       </KeyboardAvoidingView>
 
-      <MiraFab who={cand.name || undefined} />
+      <MiraFab who={cand.name || undefined} page="Eurostar Academy app — the Apply Now form (city, state, experience, how they heard of us, CV upload)" />
     </View>
   );
 }
@@ -327,10 +330,14 @@ const styles = StyleSheet.create({
   back: {
     width: 38, height: 38, borderRadius: 10, borderWidth: 1, borderColor: theme.border,
     alignItems: 'center', justifyContent: 'center', backgroundColor: theme.surface,
+    flexShrink: 0,
   },
   appbarTitle: { fontSize: 17, fontWeight: '700', color: theme.ink },
 
-  pad: { paddingHorizontal: 20, paddingTop: 22, paddingBottom: 96, backgroundColor: theme.surface },
+  pad: {
+    paddingHorizontal: 20, paddingTop: 22, paddingBottom: 96, backgroundColor: theme.surface,
+    width: '100%', maxWidth: 620, alignSelf: 'center',
+  },
 
   title: { fontSize: 18, fontWeight: '700', color: theme.ink, textAlign: 'center' },
   subtitle: { fontSize: 14, color: theme.meta, marginTop: 3, textAlign: 'center' },

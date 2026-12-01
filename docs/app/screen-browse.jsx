@@ -12,11 +12,13 @@ function BrowseScreen({ route, setRoute, addToCart, wishlist, toggleWishlist, pe
   const grades = GRADES_BY_CATEGORY[route.cat] || [];
   const baseShapeIds = SHAPES_BY_CATEGORY[route.cat] || ['round'];
 
-  const [gradeId, setGradeId] = React.useState(null);
+  // A deep link (?go=cat~grade~colour~shape) arrives as route.grade/color/shape;
+  // seed the drill-down from it so the customer lands straight on the product.
+  const [gradeId, setGradeId] = React.useState(route.grade || null);
   const [subGradeId, setSubGradeId] = React.useState(null);
-  const [colorId, setColorId] = React.useState(null);
+  const [colorId, setColorId] = React.useState(route.color || null);
   const [subShadeId, setSubShadeId] = React.useState(null);
-  const [shape, setShape] = React.useState(null);
+  const [shape, setShape] = React.useState(route.shape || null);
   const [subShape, setSubShape] = React.useState(null);
   const [qtyBySize, setQtyBySize] = React.useState({});
 
@@ -81,9 +83,16 @@ function BrowseScreen({ route, setRoute, addToCart, wishlist, toggleWishlist, pe
   // operator's add/remove silently did nothing. Honour Admin as the gate: a
   // shape it removed disappears everywhere, while a shape it lists still needs
   // real data behind it before it can show.
-  const shapeIds = (Array.isArray(baseShapeIds) && baseShapeIds.length && Array.isArray(rawShapeIds))
+  const shapeIdsRaw = (Array.isArray(baseShapeIds) && baseShapeIds.length && Array.isArray(rawShapeIds))
     ? rawShapeIds.filter((s) => baseShapeIds.indexOf(s) !== -1)
     : rawShapeIds;
+  // 'alphabet' (A–Z faceted letters) is offered under Moissanite DEF White and
+  // White Fancy · Au Desus; stripped from every other grade.
+  const shapeIds = (Array.isArray(shapeIdsRaw) && shapeIdsRaw.indexOf('alphabet') !== -1
+      && !((route.cat === 'moissanite' && grade && grade.id === 'def')
+        || (route.cat === 'whitefancy' && grade && grade.id === 'audesus')))
+    ? shapeIdsRaw.filter((s) => s !== 'alphabet')
+    : shapeIdsRaw;
   // Some shapes (e.g. Opaque · Cut Stones) open a second grid of cut shapes.
   const baseShapeMeta = shape ? findShape(shape) : null;
   const shapeSubs = baseShapeMeta && baseShapeMeta.subShapes ? baseShapeMeta.subShapes : null;
@@ -148,7 +157,50 @@ function BrowseScreen({ route, setRoute, addToCart, wishlist, toggleWishlist, pe
   }
 
   // Step: 1 grade · 2 colour · 3 shape · 4 sizes
+  // Deep-link resolve (once): a grade came in via ?go= but no colour, and the
+  // grade has a single colour (e.g. Moissanite → White) — select it so the
+  // customer skips the one-option colour step and lands on the shape/size pad.
+  const deepLinkedRef = React.useRef(false);
+  React.useEffect(() => {
+    if (deepLinkedRef.current) return;
+    deepLinkedRef.current = true;
+    // Pre-Drilled lands on its own stone pad at the colour step (step 2), so do
+    // NOT auto-pick its single colour — that would skip past the pad to a shape
+    // grid it doesn't use. Every other single-colour line still auto-advances.
+    if (route.grade && !colorId && Array.isArray(colors) && colors.length === 1 && route.cat !== 'predrilled') setColorId(colors[0].id);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   const step = !grade || needsSub ? 1 : !color || needsSubShade ? 2 : (!shape || needsSubShape) ? 3 : 4;
+
+  // Lab-grown corundum proof — the grades that genuinely test as laboratory-grown
+  // corundum: Lab Sapphire strips, Synthetic Corundum (lab ruby), and Lab Grown →
+  // Lab Grown Corundum. Shown on the colour step where there is one, and on the
+  // shape step when the colour step is skipped (a single-colour line).
+  const isLabCorundumCert =
+    (category.id === 'multisapphire' && grade && grade.id === 'labcreated') ||
+    category.id === 'corundum' ||
+    (category.id === 'labgrown' && grade && grade.id === 'labcorundum');
+  const corundumCertPanel = (
+    <div style={{ marginTop: 28, padding: '22px 20px', border: '1px solid var(--line, #e6e2d6)',
+        borderRadius: 14, background: 'var(--paper-2, #faf8f2)' }}>
+      <div style={{ maxWidth: 760, margin: '0 auto 16px', textAlign: 'center' }}>
+        <div style={{ fontSize: 12, letterSpacing: '.14em', textTransform: 'uppercase',
+          color: 'var(--fg-meta, #8a8578)', fontWeight: 700, marginBottom: 6 }}>Certification</div>
+        <h3 style={{ margin: '0 0 8px', fontSize: 22 }}>Independently certifiable as laboratory-grown corundum</h3>
+        <p style={{ margin: 0, color: 'var(--fg-meta, #6b675d)', fontSize: 14, lineHeight: 1.55 }}>
+          These are genuine lab-grown corundum. Send any stone for testing and the report reads{' '}
+          <strong>“Laboratory Grown Corundum”</strong> — the same crystal, colour and 9-Mohs hardness as
+          natural sapphire &amp; ruby. Tap the certificate to zoom in; verify any report at igi.org.
+        </p>
+      </div>
+      <img src="/assets/products/igi-lab-sapphire-cert.jpg"
+        alt="IGI Identification Report — Laboratory Grown Corundum (Laboratory Grown Ruby), report 817649367"
+        loading="lazy"
+        style={{ display: 'block', width: '100%', maxWidth: 900, margin: '0 auto', height: 'auto',
+          borderRadius: 10, border: '1px solid var(--line, #e6e2d6)', cursor: 'zoom-in',
+          boxShadow: '0 2px 14px rgba(0,0,0,.06)' }} />
+    </div>
+  );
 
   return (
     <div className="page">
@@ -209,6 +261,7 @@ function BrowseScreen({ route, setRoute, addToCart, wishlist, toggleWishlist, pe
               category.id === 'pearls' ? 'Eurostar Pearls' :
               category.id === 'highdensity' ? 'HD Zirconia' :
               category.id === 'corundum' ? 'Synthetic Lab Grown Corrundums' :
+              category.id === 'labdiamond' ? 'Premium Lab Grown Diamonds' :
               category.id === 'labgrown' ? 'Lab Grown & Created Gemstones' :
               category.id === 'opaque' ? 'Opaque Colour Created Stones' :
               category.id === 'cz' ? 'Various Colour Cubic Zirconia' :
@@ -236,6 +289,8 @@ function BrowseScreen({ route, setRoute, addToCart, wishlist, toggleWishlist, pe
               'Pearls made for all types of jewellery. We have varieties like string or half-drilled. Pick the grade you want to order from — pricing differs by grade.' :
               category.id === 'highdensity' ?
               'New technology developed, most suitable for gold jewellery sold by gross weight only. With this technology we can provide 25% more weight for the same height — achieved by binding the molecules more closely. The result is higher lustre, stronger and shinier diamonds.' :
+              category.id === 'labdiamond' ?
+              'CVD Indigeniusly Grown and Processed LabGrown Diamonds' :
               <React.Fragment>{category.blurb} Pick the grade you want to order from — pricing differs by grade.</React.Fragment>}</p>
             </div>
           </div>
@@ -277,6 +332,33 @@ function BrowseScreen({ route, setRoute, addToCart, wishlist, toggleWishlist, pe
 
           })}
           </div>
+          {/* Lab Grown Diamonds — sample IGI certificate on the grade step. Tap to
+             zoom full-screen (lightbox auto-zooms /assets/products/ images). */}
+          {category.id === 'labdiamond' &&
+        <div className="moiss-docs" style={{ marginTop: 28 }}>
+            <div className="moiss-docs-head">
+              <div className="moiss-docs-eyebrow">Certification</div>
+              <h3>Every stone is IGI certifiable as a Lab Grown Diamond</h3>
+              <p>Each diamond can be sent for independent IGI grading — the report reads{' '}
+                 <strong>“Laboratory Grown Diamond”</strong> with its full 4Cs (carat, colour, clarity, cut).
+                 Optional IGI certificate <strong>₹2,000 per piece</strong> on 1 ct+ stones.
+                 Tap the sample to zoom; verify any report at igi.org.</p>
+            </div>
+            <div className="moiss-docs-cards" style={{ gridTemplateColumns: '1fr' }}>
+              <figure style={{ margin: 0 }}>
+                <img src="/assets/products/igi-labdiamond-cert.jpg"
+                  alt="IGI Laboratory Grown Diamond Report — Round Brilliant 1.52 ct, E colour, VVS2, Excellent cut, report LG801642196"
+                  loading="lazy"
+                  style={{ display: 'block', width: '100%', height: 'auto', borderRadius: 10,
+                    border: '1px solid var(--line, #e6e2d6)', cursor: 'zoom-in',
+                    boxShadow: '0 2px 14px rgba(0,0,0,.06)' }} />
+                <figcaption style={{ marginTop: 8, fontSize: 12.5, color: 'var(--fg-meta, #8a8578)', textAlign: 'center' }}>
+                  Sample IGI Lab Grown Diamond report · tap to zoom
+                </figcaption>
+              </figure>
+            </div>
+          </div>
+        }
         </div>
       }
 
@@ -333,14 +415,21 @@ function BrowseScreen({ route, setRoute, addToCart, wishlist, toggleWishlist, pe
       {step === 2 && category.id === 'bracelet' &&
       <div className="pricepad-wrap"><PriceWatermark code={custCode} company={custCompany} />
       <BraceletOrderPad grade={grade}
-        colors={(BRACELET_BY_GRADE[grade.id] || {}).colors || colors}
-        imgPrefix={(BRACELET_BY_GRADE[grade.id] || {}).imgPrefix || 'assets/products/bracelet-'}
+        colors={((window.braceletStyleFor && window.braceletStyleFor(grade)) || BRACELET_BY_GRADE[grade.id] || {}).colors || colors}
+        imgPrefix={((window.braceletStyleFor && window.braceletStyleFor(grade)) || BRACELET_BY_GRADE[grade.id] || {}).imgPrefix || '/assets/products/bracelet-'}
         category={category}
         qtyBySize={qtyBySize} setQtyBySize={setQtyBySize}
         onBack={() => pickGrade(null)} addToCart={addToCart} setRoute={setRoute} />
       </div>
       }
-      {step === 2 && category.id !== 'bracelet' &&
+      {step === 2 && category.id === 'predrilled' &&
+      <div className="pricepad-wrap"><PriceWatermark code={custCode} company={custCompany} />
+      <PredrilledOrderPad category={category}
+        qtyBySize={qtyBySize} setQtyBySize={setQtyBySize}
+        onBack={() => setRoute({ name: 'home' })} addToCart={addToCart} setRoute={setRoute} />
+      </div>
+      }
+      {step === 2 && category.id !== 'bracelet' && category.id !== 'predrilled' &&
       <div className="browse-step">
           <div className="page-head" style={{ marginBottom: 20 }}>
             <div>
@@ -355,7 +444,7 @@ function BrowseScreen({ route, setRoute, addToCart, wishlist, toggleWishlist, pe
               category.id === 'cz' ?
               'Multiple colours to choose from. Castable premium cubic zirconia.' :
               category.id === 'icecut' ?
-              'Pick the price tier for your colour — use the colour card above to find which tier it falls in.' :
+              (colors.length + ' colours — pick your G-code below.') :
               <React.Fragment>{colors.length} {T('colours_available', 'colours available in this grade.')}{' '}
                  {T('pick_colour_hint', 'Select the tone you want to order.')}</React.Fragment>}</p>
             </div>
@@ -363,17 +452,6 @@ function BrowseScreen({ route, setRoute, addToCart, wishlist, toggleWishlist, pe
               <IconArrowLeft size={16} /> {needsSubShade ? 'Change colour' : 'Change grade'}
             </button>
           </div>
-          {/* Ice Cut colour chart — always visible on colour step */}
-          {category.id === 'icecut' &&
-          <div className="icecut-hero">
-            <img src="assets/products/icecut-colorchart.jpeg" alt="Ice Cut CZ colour card — full colour range with G-codes" />
-            <div className="icecut-hero-cap">
-              {needsSubShade
-                ? <React.Fragment><strong>Step 2:</strong> Now select your specific G-code from the chart above.</React.Fragment>
-                : <React.Fragment><strong>Crushed Ice Cutting — colour card.</strong> Find your colour and its G-code, then pick its price tier below.</React.Fragment>}
-            </div>
-          </div>
-          }
           {needsSubShade ?
           (category.id === 'icecut' ?
           <div className="icecut-gcode-grid">
@@ -392,22 +470,20 @@ function BrowseScreen({ route, setRoute, addToCart, wishlist, toggleWishlist, pe
               </button>
             )}
           </div>) : null}
-          {!needsSubShade && (category.id === 'icecut' ?
-        <div className="icecut-tier-grid">
-            {colors.map((c) =>
-          <button key={c.id} className={`icecut-tier-card tier-${c.id}`} onClick={() => pickColor(c.id)}>
-                <div className="icecut-tier-swatch" />
-                <div className="icecut-tier-name">{c.name}</div>
-                {c.codes && <div className="icecut-tier-codes">{c.codes}</div>}
-              </button>
-          )}
-          </div> :
-
+          {!needsSubShade && (
         <div className="color-pick-grid">
-            {colors.map((c) =>
+            {colors.map((c) => {
+              // Ice Cut ships a real stone photo per colour, committed under
+              // /assets/icecut-swatch, so the swatches show real stones out of
+              // the box — no admin upload needed. An uploaded "Colour image"
+              // still wins; a missing file falls back to the plain hex swatch.
+              const swatchSrc = colourThumbFor(category.id, c.id)
+                || (category.id === 'icecut' ? ('/assets/icecut-swatch/icecut__' + c.id + '.jpg') : null)
+                || productPhoto(c.id);
+              return (
           <button key={c.id} className="color-pick-card" onClick={() => pickColor(c.id)}>
-                {(colourThumbFor(category.id, c.id) || productPhoto(c.id)) ?
-            <img className="color-pick-swatch" src={colourThumbFor(category.id, c.id) || productPhoto(c.id)} alt={c.name}
+                {swatchSrc ?
+            <img className="color-pick-swatch" src={swatchSrc} alt={c.name}
             loading="lazy"
             /* A missing file must leave the plain colour swatch behind, not a
                broken-image icon. */
@@ -420,7 +496,8 @@ function BrowseScreen({ route, setRoute, addToCart, wishlist, toggleWishlist, pe
             <div className="color-pick-meta">+{Math.round((c.mult - 1) * 100)}% fancy</div>
             }
               </button>
-          )}
+              );
+            })}
           </div>)
         }
 
@@ -433,8 +510,17 @@ function BrowseScreen({ route, setRoute, addToCart, wishlist, toggleWishlist, pe
                  issued individually and provided with your order.</p>
             </div>
             <div className="moiss-docs-cards" style={{ gridTemplateColumns: '1fr' }}>
-              <DocUploadCard catId="labgrown" gradeId="labgrown" docId="igi"
-            label="IGI Certificate" caption="Sample IGI certificate" />
+              <figure style={{ margin: 0 }}>
+                <img src="/assets/products/igi-lab-emerald-cert.jpg"
+                  alt="IGI Colored Stone Report — Laboratory Grown Emerald (Beryl), report 803622976"
+                  loading="lazy"
+                  style={{ display: 'block', width: '100%', height: 'auto', borderRadius: 10,
+                    border: '1px solid var(--line, #e6e2d6)', cursor: 'zoom-in',
+                    boxShadow: '0 2px 14px rgba(0,0,0,.06)' }} />
+                <figcaption style={{ marginTop: 8, fontSize: 12.5, color: 'var(--fg-meta, #8a8578)', textAlign: 'center' }}>
+                  Sample IGI certificate · tap to zoom
+                </figcaption>
+              </figure>
             </div>
           </div>
         }
@@ -442,7 +528,7 @@ function BrowseScreen({ route, setRoute, addToCart, wishlist, toggleWishlist, pe
           {category.id === 'laser' && !needsSubShade &&
         <div className="laser-auth" style={{ marginTop: 24 }}>
             <div className="laser-auth-img">
-              <img src="assets/products/laser-packet.png" alt="Genuine Eurostar sealed laser-engraved packet — Cubic Zirconia White Round" />
+              <img src="/assets/products/laser-packet.png" alt="Genuine Eurostar sealed laser-engraved packet — Cubic Zirconia White Round" />
             </div>
             <div className="laser-auth-body">
               <div className="laser-auth-eyebrow">{T('what_receive', "What you'll receive")}</div>
@@ -457,6 +543,38 @@ function BrowseScreen({ route, setRoute, addToCart, wishlist, toggleWishlist, pe
             </div>
           </div>
         }
+
+          {/* Ice Cut full colour reference card — the physical "Color Card CZ"
+             chart, below the orderable G-codes. Tap to enlarge full-screen
+             (lightbox auto-zooms any /assets/products/ image). */}
+          {category.id === 'icecut' &&
+        <div className="moiss-docs" style={{ marginTop: 28 }}>
+            <div className="moiss-docs-head">
+              <div className="moiss-docs-eyebrow">Full colour reference</div>
+              <h3>The Color Card — CZ for Crushed Ice Cutting</h3>
+              <p>Every Ice Cut colour we cut, with its G-code and name. The{' '}
+                 <strong>{colors.length} colours above</strong> are ready to order now;
+                 the rest are made to order. <strong>Tap the card to enlarge.</strong></p>
+            </div>
+            <div className="moiss-docs-cards" style={{ gridTemplateColumns: '1fr' }}>
+              <figure style={{ margin: 0 }}>
+                <img src="/assets/products/icecut-color-card.jpg"
+                  alt="The Color Card — CZ for Crushed Ice Cutting — full Ice Cut colour chart with G-codes"
+                  loading="lazy"
+                  style={{ display: 'block', width: '100%', maxWidth: 680, margin: '0 auto', height: 'auto',
+                    borderRadius: 10, border: '1px solid var(--line, #e6e2d6)', cursor: 'zoom-in',
+                    boxShadow: '0 2px 14px rgba(0,0,0,.06)' }} />
+                <figcaption style={{ marginTop: 8, fontSize: 12.5, color: 'var(--fg-meta, #8a8578)', textAlign: 'center' }}>
+                  Reference chart · colours vary slightly by batch · tap to zoom
+                </figcaption>
+              </figure>
+            </div>
+          </div>
+        }
+
+          {/* Lab-grown corundum certificate — on the colour step for the multi-colour
+             certified lines (Synthetic Corundum, Lab Grown Corundum). */}
+          {isLabCorundumCert && corundumCertPanel}
         </div>
       }
       {step === 3 &&
@@ -467,6 +585,8 @@ function BrowseScreen({ route, setRoute, addToCart, wishlist, toggleWishlist, pe
               <h1>{needsSubShape ? T('choose_cut', 'Choose a cut shape') : T('choose_shape', 'Choose a shape')}</h1>
               <p>{needsSubShape
                 ? 'Pick the exact cut — then choose your sizes and quantities.'
+                : category.id === 'labdiamond'
+                ? 'EF color VVS clarity , EX cutting'
                 : 'Pick a shape to see its sizes and pricing.'}</p>
             </div>
             {needsSubShape ? <button className="btn btn-ghost" onClick={() => setShape(null)}>
@@ -502,12 +622,15 @@ function BrowseScreen({ route, setRoute, addToCart, wishlist, toggleWishlist, pe
               category.id === 'evileye' && window.evileyeSizes ? window.evileyeSizes(s) :
               category.id === 'corundum' && window.corSizes ? window.corSizes(_gid, _cid, s) :
               category.id === 'whitecz' && window.czSizes ? window.czSizes(_gid, s) :
+              category.id === 'whitefancy' && s === 'alphabet' && window.wfAlphabetSizes ? window.wfAlphabetSizes(s) :
               category.id === 'whitefancy' && window.wfSizes ? window.wfSizes(_gid, s) :
               category.id === 'highdensity' && window.hdSizes ? window.hdSizes(_gid, s) :
               category.id === 'alpanite' && window.alpSheetSizes && window.alpSheetSizes(_cid, s).length ? window.alpSheetSizes(_cid, s) :
               category.id === 'navratna' && window.navSizes ? window.navSizes(_gid, s) :
               category.id === 'labgrown' && _gid === 'labgrown' && window.lgSizes ? window.lgSizes(_cid, s) :
               category.id === 'multisapphire' && window.msSizes ? window.msSizes(_gid, s) :
+              category.id === 'icecut' && window.icecutShapeRows ? window.icecutShapeRows(s).map((r) => r.s) :
+              category.id === 'moissanite' && s === 'alphabet' && window.moissAlphabetSizes ? window.moissAlphabetSizes(s) :
               [];
             let sizes = sheetSizesForCard.length ? sheetSizesForCard : skuSizesForCard.length ? skuSizesForCard : category.id === 'mop' ? window.MOP_PRICES[s] || [] : FULL_SIZES[s] || ['4.00 mm'];
             // Keep the shape-card size count in step with the pad's add/remove edits.
@@ -535,6 +658,11 @@ function BrowseScreen({ route, setRoute, addToCart, wishlist, toggleWishlist, pe
 
           })}
           </div>
+
+          {/* Lab-grown corundum certificate — on the shape step only when the colour
+             step was skipped (single-colour lines like Lab Sapphire strips), so it
+             is never shown twice for the multi-colour lines. */}
+          {isLabCorundumCert && colors.length <= 1 && corundumCertPanel}
 
           {category.id === 'moissanite' && grade.id === 'def' &&
         <div className="moiss-docs">
@@ -614,8 +742,8 @@ const GEM_PHOTOS = {
   grey: 'black', champagne: 'yellow', multi: 'royal'
 };
 const productPhoto = (colorId) =>
-  /^op\d/.test(colorId) ? `assets/products/opal-${colorId}.png` :
-  GEM_PHOTOS[colorId] ? `assets/products/gem-${GEM_PHOTOS[colorId]}.png` : null;
+  /^op\d/.test(colorId) ? `/assets/products/opal-${colorId}.png` :
+  GEM_PHOTOS[colorId] ? `/assets/products/gem-${GEM_PHOTOS[colorId]}.png` : null;
 
 // Shared so productImageFor() (product-images.jsx) resolves the stock photo the
 // same way everywhere, instead of each screen reimplementing the fallback.
@@ -639,6 +767,117 @@ const PEARL_HEADERS = {
 };
 
 // ===== Bracelet order pad — one page: pick colour (real photo) + set quantity (per piece) =====
+// Pre Drilled Zirconia Stones — a photo-card grid of 39 pre-drilled stones.
+// Each card: photo (tap to zoom), shape, size, MOQ note, a 1-side/2-side drill
+// price toggle and a quantity stepper that steps by the 1,000-pc MOQ. Adds one
+// cart line per stone (>= MOQ) carrying its drill choice, price and photo.
+function PredrilledOrderPad({ category, qtyBySize, setQtyBySize, onBack, addToCart, setRoute }) {
+  const fmt = (n) => window.formatINR ? window.formatINR(n) : '₹' + Number(n).toLocaleString('en-IN');
+  const stones = window.predrilledStones ? window.predrilledStones() : [];
+  const P1 = window.PREDRILLED_PRICE_1 || 15;
+  const P2 = window.PREDRILLED_PRICE_2 || 25;
+  const MOQ = window.PREDRILLED_MOQ || 1000;
+  const [drillBy, setDrillBy] = React.useState({});
+  const drillOf = (id) => drillBy[id] || 'one';
+  const priceOf = (id) => drillOf(id) === 'two' ? P2 : P1;
+
+  const qtyOf = (id) => qtyBySize[id] || 0;
+  const setQ = (id, v) => setQtyBySize((p) => ({ ...p, [id]: Math.max(0, parseInt(String(v).replace(/\D/g, ''), 10) || 0) }));
+  const bump = (id, d) => setQtyBySize((p) => { const next = (p[id] || 0) + d * MOQ; return { ...p, [id]: next < 0 ? 0 : next }; });
+
+  const belowMin = (id) => { const q = qtyOf(id); return q > 0 && q < MOQ; };
+  const selected = stones.filter((s) => qtyOf(s.id) > 0);
+  const anyBelow = selected.some((s) => belowMin(s.id));
+  const totalPcs = selected.reduce((a, s) => a + qtyOf(s.id), 0);
+  const itemCount = selected.filter((s) => qtyOf(s.id) >= MOQ).length;
+  const totalAmt = selected.reduce((a, s) => a + (qtyOf(s.id) >= MOQ ? qtyOf(s.id) * priceOf(s.id) : 0), 0);
+
+  const onAddAll = () => {
+    const addable = stones.filter((s) => qtyOf(s.id) >= MOQ);
+    if (!addable.length || anyBelow) return;
+    addable.forEach((s) => {
+      const side = drillOf(s.id);
+      const price = side === 'two' ? P2 : P1;
+      const n = qtyOf(s.id);
+      addToCart({
+        pid: 'predrilled-' + s.id + '-' + (side === 'two' ? 'two' : 'one'),
+        name: 'Pre Drilled ' + s.shape + ' ' + s.size + ' mm (' + (side === 'two' ? '2-side drill' : '1-side drill') + ')',
+        shape: 'predrilled', size: s.size, quality: 'Pre Drilled Zirconia',
+        color: 'White', colorHex: '#F2EFE8',
+        qty: n, ct: n, unitMode: 'pc', pcsPerUnit: 1,
+        unitPrice: price, perCtPrice: price, certFee: 0,
+        lineTotal: n * price, tone: 'def-white', toneHex: '#F2EFE8',
+        imageUrl: (window.predrilledImg ? window.predrilledImg(s.id) : null) || null,
+      });
+    });
+    setQtyBySize({});
+  };
+
+  const muted = { color: 'var(--fg-meta)', fontSize: 12.5 };
+  return (
+    <div className="browse-step">
+      <div className="page-head" style={{ marginBottom: 18 }}>
+        <div>
+          <div className="crumb">{category.short} · White</div>
+          <h1>Choose your stones</h1>
+          <p>{fmt(P1)}/pc one-side drill · {fmt(P2)}/pc two-side drill · MOQ {MOQ.toLocaleString('en-IN')} pc per item</p>
+        </div>
+        <button className="btn btn-ghost" onClick={onBack}>
+          {window.IconArrowLeft ? <window.IconArrowLeft size={16} /> : null} Back
+        </button>
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 16 }}>
+        {stones.map((s) => {
+          const n = qtyOf(s.id);
+          const photo = window.predrilledImg ? window.predrilledImg(s.id) : null;
+          const side = drillOf(s.id);
+          const low = belowMin(s.id);
+          return (
+            <div key={s.id} className="card" style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column', border: '1px solid var(--line, #E3DAC6)', borderRadius: 14, background: 'var(--surface, #FDFAF2)' }}>
+              <div className="predrilled-card-art" style={{ position: 'relative', height: 150, background: '#0d0d0f', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: photo ? 'zoom-in' : 'default' }}>
+                {photo
+                  ? <img src={photo} alt={s.shape + ' ' + s.size + ' mm'} loading="lazy" data-predrilled-zoom
+                      onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                      style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  : <span style={{ fontFamily: 'var(--font-serif, Georgia, serif)', fontSize: 15, color: 'rgba(245,231,196,0.75)', textAlign: 'center', padding: '0 10px' }}>{s.shape}<br />{s.size} mm</span>}
+              </div>
+              <div style={{ padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                  <div style={{ fontWeight: 600, fontSize: 16 }}>{s.shape}</div>
+                  <div style={{ fontWeight: 700, fontSize: 14 }}>{fmt(priceOf(s.id))} <span style={muted}>/pc</span></div>
+                </div>
+                <div style={muted}>Size : {s.size} mm · MOQ {MOQ.toLocaleString('en-IN')} pc</div>
+                <div style={{ display: 'flex', gap: 6, marginTop: 2 }}>
+                  <button className={'btn btn-sm ' + (side === 'one' ? 'btn-accent' : 'btn-secondary')} style={{ flex: 1, fontSize: 12 }} onClick={() => setDrillBy((p) => ({ ...p, [s.id]: 'one' }))}>1-side · {fmt(P1)}</button>
+                  <button className={'btn btn-sm ' + (side === 'two' ? 'btn-accent' : 'btn-secondary')} style={{ flex: 1, fontSize: 12 }} onClick={() => setDrillBy((p) => ({ ...p, [s.id]: 'two' }))}>2-side · {fmt(P2)}</button>
+                </div>
+                <div className="size-pad-stepper" style={{ marginTop: 6 }}>
+                  <button onClick={() => bump(s.id, -1)} disabled={n <= 0} aria-label="decrease">{window.IconMinus ? <window.IconMinus size={13} /> : '−'}</button>
+                  <input type="number" value={n || ''} placeholder="0" min={0} step={MOQ}
+                    onChange={(e) => setQ(s.id, e.target.value)} onFocus={(e) => e.target.select()} />
+                  <button onClick={() => bump(s.id, 1)} aria-label="increase">{window.IconPlus ? <window.IconPlus size={13} /> : '+'}</button>
+                </div>
+                {low && <div style={{ color: '#B3261E', fontSize: 12, fontWeight: 600 }}>Min {MOQ.toLocaleString('en-IN')} pc</div>}
+                {n >= MOQ && <div style={{ ...muted, textAlign: 'right' }}>{fmt(n * priceOf(s.id))}</div>}
+              </div>
+            </div>);
+        })}
+      </div>
+
+      <div className="order-summary" style={{ marginTop: 20 }}>
+        <div className="order-summary-stats">
+          <div><div className="stat-label">Items</div><div className="stat-value">{itemCount}</div></div>
+          <div><div className="stat-label">Total pieces</div><div className="stat-value">{totalPcs.toLocaleString('en-IN')}</div></div>
+          <div><div className="stat-label">Order total</div><div className="stat-value money">{fmt(totalAmt)}</div></div>
+        </div>
+        <button className="btn btn-accent btn-lg" disabled={itemCount === 0 || anyBelow} onClick={onAddAll}>
+          {anyBelow ? 'Fix quantities below ' + MOQ.toLocaleString('en-IN') : 'Add to cart'}
+        </button>
+      </div>
+    </div>);
+}
+
 function BraceletOrderPad({ grade, colors, imgPrefix, category, qtyBySize, setQtyBySize, onBack, addToCart, setRoute }) {
   const fmt = (n) => window.formatINR ? window.formatINR(n) : '₹' + Number(n).toLocaleString('en-IN');
   // Admin > Pricing edit (₹ per bracelet, per style) wins over the style's base
@@ -652,7 +891,7 @@ function BraceletOrderPad({ grade, colors, imgPrefix, category, qtyBySize, setQt
   // bracelet asset for that style.
   const img = (id) =>
     (window.getStoredProductImage && window.getStoredProductImage('bracelet', id, 'round', grade.id)) ||
-    (imgPrefix || 'assets/products/bracelet-') + id + '.jpg';
+    (imgPrefix || '/assets/products/bracelet-') + id + '.jpg';
   const q = qtyBySize[selId] || 0;
   const setQ = (v) => setQtyBySize((p) => ({ ...p, [selId]: Math.max(0, parseInt(v, 10) || 0) }));
   const bump = (d) => setQtyBySize((p) => ({ ...p, [selId]: Math.max(0, (p[selId] || 0) + d) }));
@@ -697,8 +936,8 @@ function BraceletOrderPad({ grade, colors, imgPrefix, category, qtyBySize, setQt
       <div className="brc-layout">
         {/* Left: live preview + quantity for the selected colour */}
         <div className="brc-preview card">
-          <div className="brc-preview-img">
-            <img src={img(sel.id)} alt={sel.name + ' bracelet'} />
+          <div className="brc-preview-img" style={{ backgroundColor: sel.hex || '#eee' }}>
+            <img key={sel.id} src={img(sel.id)} alt={sel.name + ' bracelet'} onError={(e) => { e.target.style.display = 'none'; }} />
           </div>
           <div className="brc-preview-body">
             <div className="brc-preview-name">{sel.name}</div>
@@ -726,7 +965,7 @@ function BraceletOrderPad({ grade, colors, imgPrefix, category, qtyBySize, setQt
             return (
               <button key={c.id} className={`brc-swatch ${c.id === selId ? 'active' : ''}`}
               onClick={() => setSelId(c.id)}>
-                <div className="brc-swatch-img"><img src={img(c.id)} alt={c.name} /></div>
+                <div className="brc-swatch-img" style={{ backgroundColor: c.hex || '#eee' }}><img src={img(c.id)} alt={c.name} onError={(e) => { e.target.style.display = 'none'; }} /></div>
                 <div className="brc-swatch-name">{c.name}</div>
                 {cq > 0 && <span className="brc-swatch-badge">{cq}</span>}
               </button>);
@@ -914,8 +1153,149 @@ function PolkiSeriesPad({ product, grade, color, category, seriesKey, designs,
 }
 
 // ===== Reusable size/carat order pad =====
+// Moissanite DEF White · Alphabet — A–Z faceted letters, flat ₹/piece.
+// A grid of letter tiles (photo + weight + finished size), each with its own
+// quantity. Photos are the admin-uploaded per-letter images (keyed
+// moissanite | colour | "alphabet-<L>"); until one is uploaded a clean faceted
+// letter glyph stands in. Adds one cart line per letter with quantity > 0.
+function AlphabetOrderPad({ grade, color, category, qtyBySize, setQtyBySize, onBack, addToCart, setRoute }) {
+  const fmt = (n) => window.formatINR ? window.formatINR(n) : '₹' + Number(n).toLocaleString('en-IN');
+  // Alphabet is offered under Moissanite DEF White and White Fancy (Au Desus) —
+  // each with its own letter set, flat price and photo key.
+  const isWF = category && category.id === 'whitefancy';
+  const price = isWF ? (window.WF_ALPHABET_PRICE || 1200) : (window.MOISS_ALPHABET_PRICE || 5000);
+  const letters = isWF
+    ? (window.wfAlphabetList ? window.wfAlphabetList() : [])
+    : (window.moissAlphabetList ? window.moissAlphabetList() : []);
+  const skuOf = (L) => isWF
+    ? (window.wfAlphabetSku ? window.wfAlphabetSku(L) : null)
+    : (window.moissAlphabetSku ? window.moissAlphabetSku(L) : null);
+  const colId = (color && color.id) || 'white';
+  const photoFor = (L) => (window.getStoredProductImage
+    ? window.getStoredProductImage(category.id, colId, 'alphabet-' + L, grade && grade.id) : null);
+
+  const bump = (L, d) => setQtyBySize((p) => ({ ...p, [L]: Math.max(0, (p[L] || 0) + d) }));
+  const setQ = (L, v) => setQtyBySize((p) => ({ ...p, [L]: Math.max(0, parseInt(v, 10) || 0) }));
+
+  const chosen = Object.entries(qtyBySize).filter(([, n]) => n > 0);
+  const totalPcs = chosen.reduce((s, [, n]) => s + n, 0);
+  const totalAmt = totalPcs * price;
+
+  const onAddAll = () => {
+    if (!chosen.length) return;
+    chosen.forEach(([L, n]) => {
+      const sku = skuOf(L);
+      if (!sku) return;
+      addToCart({
+        pid: (isWF ? 'EUR-WF-ALPHA-' : 'EUR-MOI-ALPHA-') + L,
+        name: (isWF ? 'White Fancy ' : 'Moissanite ') + (grade ? grade.name : 'DEF White') + ' — Letter ' + L,
+        shape: 'alphabet', size: L, quality: grade ? grade.name : 'DEF White',
+        color: color ? color.name : 'White', colorHex: color ? color.hex : '#F2EFE8',
+        qty: n, ct: +(sku.ct * n).toFixed(2), unitMode: 'pc', pcsPerUnit: 1,
+        unitPrice: price, perCtPrice: price, certFee: 0,
+        lineTotal: n * price, tone: 'def-white', toneHex: color ? color.hex : '#F2EFE8',
+        imageUrl: photoFor(L) || null,
+      });
+    });
+    setQtyBySize({});
+  };
+
+  // A direct, shareable link that lands a customer straight on this product.
+  const shareLink = () => {
+    // Short alias for the Moissanite alphabet; White Fancy uses the full path.
+    const go = isWF ? ('whitefancy~' + ((grade && grade.id) || 'audesus') + '~' + colId + '~alphabet') : 'alphabet';
+    const url = location.origin + location.pathname + '?go=' + go;
+    const ok = () => { try { alert('Product link copied — share it with customers:\n\n' + url); } catch (e) {} };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(ok, () => window.prompt('Copy this product link:', url));
+    } else { window.prompt('Copy this product link:', url); }
+  };
+
+  const muted = { color: 'var(--fg-meta)', fontSize: 12.5 };
+  return (
+    <div className="browse-step">
+      <div className="page-head" style={{ marginBottom: 18 }}>
+        <div>
+          <div className="crumb">{category.short} · {grade ? grade.name : 'DEF White'} · Alphabet</div>
+          <h1>Choose your letters</h1>
+          <p>Faceted A–Z letters · fixed {fmt(price)} per piece. Set a quantity under each letter.</p>
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button className="btn btn-ghost" onClick={shareLink} title="Copy a direct link to this product">🔗 Share link</button>
+          <button className="btn btn-ghost" onClick={onBack}>
+            {window.IconArrowLeft ? <window.IconArrowLeft size={16} /> : null} Change shape
+          </button>
+        </div>
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 16 }}>
+        {letters.map(({ letter, ct, dim }) => {
+          const n = qtyBySize[letter] || 0;
+          const photo = photoFor(letter);
+          return (
+            <div key={letter} className="card" style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column',
+              border: '1px solid var(--line, #E3DAC6)', borderRadius: 14, background: 'var(--surface, #FDFAF2)' }}>
+              <div className={'alpha-letter-art' + (photo ? ' has-photo' : '')}
+                style={{ position: 'relative', height: 150, background: '#0d0d0f',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                cursor: photo ? 'zoom-in' : 'default' }}
+                title={photo ? 'Tap to view full-screen' : undefined}>
+                {photo
+                  ? <img src={photo} alt={'Letter ' + letter} loading="lazy"
+                      onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                      style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  : <span style={{ fontFamily: 'var(--font-serif, Georgia, serif)', fontSize: 64, fontWeight: 500,
+                      color: 'rgba(245,231,196,0.92)', textShadow: '0 2px 14px rgba(255,255,255,0.25)' }}>{letter}</span>}
+              </div>
+              <div style={{ padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 3 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                  <div style={{ fontFamily: 'var(--font-serif, Georgia, serif)', fontSize: 22, fontWeight: 600 }}>{letter}</div>
+                  <div style={{ fontWeight: 700, fontSize: 14 }}>{fmt(price)} <span style={muted}>/pc</span></div>
+                </div>
+                <div style={muted}>Weight : {ct.toFixed(2)} ct</div>
+                <div style={muted}>Dimensions : {dim} mm</div>
+                <div className="size-pad-stepper" style={{ marginTop: 8 }}>
+                  <button onClick={() => bump(letter, -1)} disabled={n <= 0} aria-label="decrease">
+                    {window.IconMinus ? <window.IconMinus size={13} /> : '−'}
+                  </button>
+                  <input type="number" value={n || ''} placeholder="0" min={0}
+                    onChange={(e) => setQ(letter, e.target.value)} onFocus={(e) => e.target.select()} />
+                  <button onClick={() => bump(letter, 1)} aria-label="increase">
+                    {window.IconPlus ? <window.IconPlus size={13} /> : '+'}
+                  </button>
+                </div>
+              </div>
+            </div>);
+        })}
+      </div>
+
+      <div className="order-summary" style={{ marginTop: 20 }}>
+        <div className="order-summary-stats">
+          <div><div className="stat-label">Letters chosen</div><div className="stat-value">{chosen.length}</div></div>
+          <div><div className="stat-label">Total pieces</div><div className="stat-value">{totalPcs.toLocaleString('en-IN')}</div></div>
+          <div><div className="stat-label">Order total</div><div className="stat-value money">{fmt(totalAmt)}</div></div>
+        </div>
+        <button className="btn btn-accent btn-lg" disabled={chosen.length === 0} onClick={onAddAll}>Add to cart</button>
+      </div>
+    </div>);
+}
+
 function SizeOrderPad({ product, grade, color, shape, category, qtyBySize, setQtyBySize,
   onBack, onChangeColor, onChangeGrade, addToCart, setRoute }) {
+  // Pre Drilled Zirconia uses its own 39-stone pad, whatever grade/colour/shape
+  // the flow arrived with — never a size list.
+  if (category.id === 'predrilled') {
+    return <PredrilledOrderPad category={category}
+      qtyBySize={qtyBySize} setQtyBySize={setQtyBySize}
+      onBack={onBack} addToCart={addToCart} setRoute={setRoute} />;
+  }
+  // Alphabet (Moissanite DEF White, and White Fancy Au Desus) uses a bespoke
+  // letter pad, not a size list.
+  if ((category.id === 'moissanite' || category.id === 'whitefancy') && shape === 'alphabet') {
+    return <AlphabetOrderPad grade={grade} color={color} category={category}
+      qtyBySize={qtyBySize} setQtyBySize={setQtyBySize}
+      onBack={onBack} addToCart={addToCart} setRoute={setRoute} />;
+  }
   // White Polki series (B/C/X/Z/PCJ/GJ) use a design-based pad, not a size list.
   if (category.id === 'polki') {
     const sk = (grade.id.match(/-(b|c|x|z|pcj|gj)$/) || [])[1];
@@ -936,6 +1316,11 @@ function SizeOrderPad({ product, grade, color, shape, category, qtyBySize, setQt
   }
   if (category.id === 'icecut') {
     return <IceCutOrderPad grade={grade} color={color} shape={shape} category={category}
+    qtyBySize={qtyBySize} setQtyBySize={setQtyBySize}
+    onBack={onBack} onChangeColor={onChangeColor} addToCart={addToCart} setRoute={setRoute} />;
+  }
+  if (category.id === 'labdiamond') {
+    return <LabDiamondOrderPad grade={grade} color={color} shape={shape} category={category}
     qtyBySize={qtyBySize} setQtyBySize={setQtyBySize}
     onBack={onBack} onChangeColor={onChangeColor} addToCart={addToCart} setRoute={setRoute} />;
   }
@@ -976,11 +1361,13 @@ function SizeOrderPad({ product, grade, color, shape, category, qtyBySize, setQt
   };
   // Natural: per-size ₹/ct comes from the rate sheet (falls back to grade base rate).
   const natRateCt = (size) => natStrip ? (msRateFor(size) || product.price) : product.price;
+  const natPcs = (size) => (natStrip && window.msPcs) ? window.msPcs(grade.id, shape, size) : null;
+  const natHasPcs = natStrip && window.msSizes && window.msSizes(grade.id, shape).some((s) => natPcs(s) != null);
   const msRows = msActive ? window.msSizes(grade.id, shape).map((s) => window.msRow(grade.id, shape, s)) : [];
   const msHasInch = msRows.some((r) => r && r[4] != null);
   const msHasCt = msRows.some((r) => r && r[3] != null);
   const msHasPcs = msRows.some((r) => r && r[2] != null);
-  const stripCols = natStrip ? '96px 120px 96px 1fr 120px'
+  const stripCols = natStrip ? (natHasPcs ? '96px 120px 96px 96px 1fr 120px' : '96px 120px 96px 1fr 120px')
     : msActive ? ['96px', msHasInch ? '78px' : null, msHasCt ? '92px' : null, msHasPcs ? '80px' : null, '104px', '1fr', '120px'].filter(Boolean).join(' ')
     : '120px 160px 1fr 130px';
   const moqUnits = category.id === 'beads' ? 100 : (category.id === 'moissanite' || category.id === 'labgrown' ? 1 : unitMoq(unit));
@@ -1643,6 +2030,7 @@ function SizeOrderPad({ product, grade, color, shape, category, qtyBySize, setQt
         <div className="size-pad-head" style={{ gridTemplateColumns: stripCols }}>
           <span>Size</span>
           {natStrip && <span style={{ textAlign: 'center' }}>Carats / strip</span>}
+          {natStrip && natHasPcs && <span style={{ textAlign: 'center' }}>Pcs / strip</span>}
           {msActive && msHasInch && <span style={{ textAlign: 'center' }}>Inches</span>}
           {msActive && msHasCt && <span style={{ textAlign: 'center' }}>Approx ct</span>}
           {msActive && msHasPcs && <span style={{ textAlign: 'center' }}>Pcs / line</span>}
@@ -1664,6 +2052,9 @@ function SizeOrderPad({ product, grade, color, shape, category, qtyBySize, setQt
             </div>
             {natStrip &&
               <div className="size-pad-pcs">{natCarats(s)} <span className="size-pad-unit-sfx">ct</span></div>
+              }
+            {natStrip && natHasPcs &&
+              <div className="size-pad-pcs">{(() => { const p = natPcs(s); return p != null ? <React.Fragment>{p}<span className="size-pad-unit-sfx"> pcs</span></React.Fragment> : <span style={{ color: 'var(--ink-4)' }}>—</span>; })()}</div>
               }
             {msActive && msHasInch &&
               <div className="size-pad-pcs ms-inch">{(() => { const mr = window.msRow(grade.id, shape, s); return mr && mr[4] != null ? <React.Fragment>{mr[4]}<span className="size-pad-unit-sfx"> in</span></React.Fragment> : <span style={{ color: 'var(--ink-4)' }}>—</span>; })()}</div>

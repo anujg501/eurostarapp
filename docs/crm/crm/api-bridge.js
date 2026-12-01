@@ -110,7 +110,8 @@
       if (Array.isArray(customers)) {
         put('eurostar-crm-customers', customers.map(function (c) {
           return {
-            id: c.code || c.id, name: c.name, city: c.city || '', gst: c.gstin || '',
+            id: c.code || c.id, rawId: c.id || '', code: c.code || '',
+            name: c.name, contact: c.contact || '', city: c.city || '', gst: c.gstin || '',
             mobile: c.phone || '', rep: c.rep || '', terms: c.terms || 'cash',
             tier: '', since: '', credit: 0, cartViewsNoOrder: 0, active: true,
           };
@@ -145,10 +146,26 @@
       if (repRows.length) put('eurostar-crm-reps', repRows);
       if (Array.isArray(carts)) {
         put('eurostar-crm-carts', carts.map(function (c) {
+          // personaId is the shopper's phone/username — the only contact info for
+          // a cart that isn't linked to a Customer master record, so carry it
+          // through for follow-up. Keep the real line items too (the cart detail
+          // view and the edit modal use these instead of fabricating samples).
+          var lines = Array.isArray(c.lines) ? c.lines.map(function (l) {
+            return { name: l.name || '', size: l.size || '', qty: l.qty || 0,
+              rate: l.unitPrice != null ? l.unitPrice : (l.qty ? Math.round((l.lineTotal || 0) / l.qty) : 0),
+              shape: l.shape || '', colour: l.colour || '', grade: l.grade || '', cat: l.categoryKey || '' };
+          }) : [];
           return {
-            id: c.id, cust: c.customerId || '', updated: dateOnly(c.updatedAt),
+            id: c.id, cust: c.customerId || '', persona: c.personaId || '',
+            // Contact details resolved server-side from the linked customer
+            // record (staff view). These make the cart followable-up even when
+            // the CRM's code-keyed customer list can't match the cart's id.
+            custName: c.customerName || '', custCompany: c.customerCompany || '',
+            custMobile: c.customerPhone || '', custCity: c.customerCity || '',
+            custCode: c.customerCode || '',
+            updated: dateOnly(c.updatedAt),
             status: c.status || 'active', value: (c.totals && c.totals.grand) || 0,
-            items: Array.isArray(c.lines) ? c.lines.length : 0, age: '', note: '',
+            items: lines.length, lines: lines, age: '', note: '',
           };
         }));
       }

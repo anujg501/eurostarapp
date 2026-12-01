@@ -322,6 +322,19 @@ img[src*="assets/products/"] {
   width: 100%; height: 100%; object-fit: cover;
   cursor: default;
 }
+/* Real photos (wide certificates, portrait shots, etc.) show in FULL at their
+   natural aspect ratio — the square/cover stage above is only right for the
+   square vector gem renders. lightbox.js adds .lb-photo-mode for <img> opens. */
+.lightbox-overlay.lb-photo-mode .lightbox-stage {
+  width: auto; height: auto;
+  max-width: 94vw; max-height: 86vh;
+  background: #fff;
+}
+.lightbox-overlay.lb-photo-mode .lightbox-photo {
+  width: auto; height: auto;
+  max-width: 94vw; max-height: 86vh;
+  object-fit: contain;
+}
 .lightbox-cap {
   color: rgba(253, 250, 242, 0.85);
   font-family: var(--font-serif);
@@ -2126,8 +2139,11 @@ img[src*="assets/products/"] {
   .tab-btn .count, .tab-btn span { font-size: 11px; }
   .tab-btn.active::after { left: 8px; right: 8px; }
 
-  /* Safety net: never allow the app to scroll sideways. */
-  .app-root, .page { overflow-x: hidden; }
+  /* Safety net: never allow the app to scroll sideways. `clip`, not `hidden`:
+     hidden makes .page a scroll container, which traps the sticky Add-to-cart
+     (.order-summary) bar so it falls below the fold on phones; clip blocks
+     sideways scroll the same way without capturing sticky descendants. */
+  .app-root, .page { overflow-x: clip; }
 }
 
 /* Desktop-mode escape hatch: only meaningful on narrow screens.
@@ -2568,3 +2584,17 @@ img[src*="assets/products/"] {
 .qr-pay-note { margin-top: 8px; font-size: 11.5px; }
 @media (max-width: 560px) { .qr-pay-body { flex-direction: column; align-items: flex-start; } }
 
+
+/* Lab Grown Diamonds — Round carat pad: the dashed "+ Add 1 ct" quick-add and
+   the optional-IGI note under 1 ct+ rows. */
+.ld-addct {
+  margin-top: 6px; width: 100%;
+  border: 1px dashed var(--line, #e6e2d6); background: transparent;
+  color: var(--fg-muted, #6b675d); border-radius: 8px;
+  padding: 7px 10px; font-size: 12.5px; font-weight: 600; cursor: pointer;
+}
+.ld-addct:hover { border-color: var(--gold, #d8b25c); color: var(--fg, #1a2420); }
+.ld-cert-note {
+  margin-top: 7px; font-size: 11.5px; font-weight: 600;
+  color: var(--gold-ink, #9a7b25);
+}

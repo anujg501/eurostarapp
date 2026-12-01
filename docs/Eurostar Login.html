@@ -3,7 +3,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Eurostar Gemstones — Sign in</title>
-  
+  <!-- Google Analytics 4 (loads only once a real Measurement ID is set in ga4.js). -->
+  <script src="ga4.js"></script>
+  <!-- Meta Pixel (customer-facing only; not on Admin/CRM) -->
+  <script src="meta-pixel.js"></script>
   <style>
 
 :root{ --font-serif: Georgia,'Times New Roman',serif; }
@@ -3114,8 +3117,8 @@ img[src*="assets/products/"] {
       </div>
 
       <div class="lg-brand-foot">
-        <b>Eurostar Technologies Inc.</b> · Estd 1980<br>
-        Authorised Distributor for Asia-Pacific Region: Ganesh Jewellery <em>I</em> Pvt Ltd · Mumbai, Jaipur
+        <b>Eurostar Gemstones</b> — a brand of Ganesh Jewellery India Private Limited · Estd 1980<br>
+        Mumbai &amp; Jaipur
       </div>
     </aside>
 
@@ -3167,10 +3170,10 @@ img[src*="assets/products/"] {
             </div>
 
             <div class="lg-field hidden" id="cust-gst-field">
-              <label class="lg-label">GST number (GSTIN)</label>
-              <input type="text" class="lg-input" id="cust-gst" maxlength="15" placeholder="e.g. 27ABCDE1234F1Z5" style="text-transform:uppercase" autocomplete="off">
-              <div class="lg-hint">15-character GSTIN — one-time, for trade pricing &amp; invoicing.</div>
-              <div class="lg-err" id="cust-gst-err">Enter a valid 15-character GSTIN.</div>
+              <label class="lg-label">GST / PAN number</label>
+              <input type="text" class="lg-input" id="cust-gst" maxlength="15" placeholder="GSTIN (15) or PAN (10)" style="text-transform:uppercase" autocomplete="off">
+              <div class="lg-hint">GST number (15 digits), or PAN (10 digits) if you do not have GST — one-time, for trade pricing &amp; invoicing.</div>
+              <div class="lg-err" id="cust-gst-err">Enter a valid GST (15-digit) or PAN (10-digit) number.</div>
             </div>
 
             <button class="lg-btn" id="cust-send">Send OTP</button>
@@ -3197,9 +3200,9 @@ img[src*="assets/products/"] {
                 <div class="lg-err" id="cust-name2-err">Enter your business name.</div>
               </div>
               <div class="lg-field">
-                <label class="lg-label">GST number (GSTIN)</label>
-                <input type="text" class="lg-input" id="cust-gst2" maxlength="15" placeholder="e.g. 27ABCDE1234F1Z5" style="text-transform:uppercase" autocomplete="off">
-                <div class="lg-err" id="cust-gst2-err">Enter a valid 15-character GSTIN.</div>
+                <label class="lg-label">GST / PAN number</label>
+                <input type="text" class="lg-input" id="cust-gst2" maxlength="15" placeholder="GSTIN (15) or PAN (10)" style="text-transform:uppercase" autocomplete="off">
+                <div class="lg-err" id="cust-gst2-err">Enter a valid GST (15-digit) or PAN (10-digit) number.</div>
               </div>
             </div>
 
@@ -3265,7 +3268,17 @@ img[src*="assets/products/"] {
 
   <div class="lg-toast" id="lg-toast"></div>
 
-  
+  <!-- Registered-company legal details — real HTML text, shown without sign-in so
+       Meta and search crawlers (which never log in) can read who owns this site. -->
+  <footer style="border-top:1px solid var(--border);background:var(--surface);color:var(--fg-meta);
+                 font-size:12.5px;line-height:1.7;text-align:center;padding:20px 18px;">
+    <div style="max-width:960px;margin:0 auto;">
+      © Ganesh Jewellery India Private Limited (Eurostar Gemstones) · 65 A, Ground Floor, Kachwala Building, Dhanji Street, Near Mumbadevi Temple, Mumbai, Maharashtra 400003, India · +91&nbsp;77100&nbsp;65480 · GSTIN 27AACG1529K1ZL
+      <div style="margin-top:6px;">
+        <a href="/contact" style="color:var(--emerald-ink);font-weight:600;text-decoration:none;">Contact&nbsp;Us</a>
+      </div>
+    </div>
+  </footer>
 
   <script src="assets/logo-data.js"></script>
   <script>
@@ -3280,6 +3293,16 @@ img[src*="assets/products/"] {
   (function () {
     var CATALOG = 'Eurostar Sales website.html';
 
+    // Return the customer to a deep-linked product (?go=…) after sign-in, if the
+    // shop stored one before bouncing them here. Consumed once, then cleared.
+    function catalogTarget() {
+      try {
+        var go = localStorage.getItem('eurostar_go');
+        if (go) { localStorage.removeItem('eurostar_go'); return CATALOG + '?go=' + encodeURIComponent(go); }
+      } catch (e) {}
+      return CATALOG;
+    }
+
     // Returning, remembered customer → skip login, open the catalog directly.
     // Never auto-skip when embedded in the Claude mobile preview frame, so the
     // login screen is always the first thing shown there.
@@ -3287,7 +3310,7 @@ img[src*="assets/products/"] {
     try {
       if (!inPreviewFrame && localStorage.getItem('eurostar_authed') === '1' && localStorage.getItem('eurostar_remember_cust') === '1') {
         try { sessionStorage.setItem('eurostar_enter', '1'); } catch (e) {}
-        window.location.replace(CATALOG);
+        window.location.replace(catalogTarget());
       }
     } catch (e) {}
 
@@ -3325,8 +3348,11 @@ img[src*="assets/products/"] {
     // ---- validators ----
     function validPhone(v) { return /^[6-9]\d{9}$/.test(v.trim()); }
     function validGST(v) {
-      // 15 chars: 2 digits + 10 char PAN + entity + Z + checksum. Accept format-level check.
-      return /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/.test(v.trim().toUpperCase());
+      var s = v.trim().toUpperCase();
+      // Accept a 15-char GSTIN, OR a 10-char PAN for customers without GST.
+      // GSTIN: 2 digits + 10-char PAN + entity + Z + checksum. PAN: 5 letters + 4 digits + 1 letter.
+      return /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/.test(s)
+          || /^[A-Z]{5}[0-9]{4}[A-Z]{1}$/.test(s);
     }
     function setErr(id, grpId, show) {
       var e = document.getElementById(id); if (e) e.classList.toggle('show', show);
@@ -3401,6 +3427,14 @@ img[src*="assets/products/"] {
       });
     }
 
+    // /auth/login and /auth/otp/verify answer with { accessToken, refreshToken,
+    // user: { id, role, name, repId } } — the name and repId are INSIDE user.
+    // Every sign-in here read them off the top level instead, so eurostar_user
+    // was stored with no name at all: the shop's header chip fell back to the
+    // generic "Sales Rep", and My Account fell all the way through to the demo
+    // account "Kiran Jewellers" for a real, freshly-created rep.
+    function sessionUser(data) { return (data && data.user) || {}; }
+
     function saveSession(token, who, refreshToken) {
       try {
         localStorage.setItem('eurostar_token', token);
@@ -3425,7 +3459,7 @@ img[src*="assets/products/"] {
       } catch (e) {}
       // replace(), not href: this drops the login page from browser history so
       // a signed-in user pressing Back never lands back on the login screen.
-      window.location.replace(CATALOG);
+      window.location.replace(catalogTarget());
     }
 
     function busy(btn, on, label) {
@@ -3449,7 +3483,7 @@ img[src*="assets/products/"] {
       document.getElementById('cust-gst-field').classList.toggle('hidden', !signup);
       document.getElementById('cust-h').textContent = signup ? 'Create your account' : 'Welcome back';
       document.getElementById('cust-sub').textContent = signup
-        ? "First-time setup — add your GSTIN once, then verify your mobile. Next time you'll go straight in."
+        ? "First-time setup — add your GST or PAN once, then verify your mobile. Next time you'll go straight in."
         : "Sign in with your registered mobile number — we'll text you a code.";
       document.getElementById('cust-send').textContent = signup ? 'Create account & send OTP' : 'Send OTP';
       document.getElementById('cust-switch').innerHTML = signup
@@ -3545,7 +3579,7 @@ img[src*="assets/products/"] {
           // login on this browser made checkout show the customer picker to a
           // plain customer.
           try { localStorage.setItem('eurostar_login_mode', 'customer'); } catch (e) {}
-          saveSession(r.data.accessToken, { role: 'customer', name: r.data.name, phone: phone }, r.data.refreshToken);
+          saveSession(r.data.accessToken, { role: 'customer', name: sessionUser(r.data).name || r.data.name || '', phone: phone }, r.data.refreshToken);
           toast('Verified — welcome');
           setTimeout(enterApp, 400);
           return;
@@ -3567,7 +3601,7 @@ img[src*="assets/products/"] {
             n2.focus();
             toast('New here — add your business details to finish.');
           } else {
-            toast('Please fill in your business name and GSTIN.');
+            toast('Please fill in your business name and GST / PAN number.');
           }
           return;
         }
@@ -3600,7 +3634,7 @@ img[src*="assets/products/"] {
       }).then(function (r) {
         busy(btn, false);
         if (r.ok && r.data && r.data.accessToken) {
-          saveSession(r.data.accessToken, { role: 'rep', name: r.data.name, username: id }, r.data.refreshToken);
+          saveSession(r.data.accessToken, { role: 'rep', name: sessionUser(r.data).name || id, repId: sessionUser(r.data).repId || id, username: id }, r.data.refreshToken);
           toast('Signed in as rep');
           setTimeout(enterApp, 400);
           return;
@@ -3638,7 +3672,7 @@ img[src*="assets/products/"] {
       }).then(function (r) {
         busy(btn, false);
         if (r.ok && r.data && r.data.accessToken) {
-          saveSession(r.data.accessToken, { role: 'office', name: r.data.name, username: u }, r.data.refreshToken);
+          saveSession(r.data.accessToken, { role: 'office', name: sessionUser(r.data).name || u, username: u }, r.data.refreshToken);
           toast('Signed in — back office');
           setTimeout(enterApp, 400);
           return;

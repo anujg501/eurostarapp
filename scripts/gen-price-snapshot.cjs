@@ -229,23 +229,23 @@ if (typeof win.mopRows === 'function' && typeof win.mopPrice === 'function') {
   console.log(`MOP: ${n} rows.`);
 }
 
-// Ice Cut — its own pad (icecut-data.jsx): per-piece price by colour TIER
-// (white/normal/special1/special2/paribas) × shape-group, pcs by size (MOQ).
-if (typeof win.icecutRows === 'function' && win.TIER_COL && typeof win.ICECUT_MOQ === 'function') {
+// Ice Cut — its own pad (icecut-data.jsx): 24 G-code colours, each carrying a
+// price TIER; per-shape size tables carry weight + pcs/packet; ₹/piece looked up
+// from the tier×group×size matrix. "On quote" sizes (null price) are skipped.
+if (typeof win.icecutShapeRows === 'function' && typeof win.icecutPrice === 'function') {
   const colours = COLORS.icecut || [];
   const shapes = SHAPES.icecut || [];
   const iceOut = {};
   let n = 0;
   for (const co of colours) {
-    const col = win.TIER_COL[co.id];
-    if (!col) continue;
+    const tier = co.tier || co.id;
     for (const sh of shapes) {
-      for (const r of win.icecutRows(sh) || []) {
-        const price = r[col];
+      for (const r of win.icecutShapeRows(sh) || []) {
+        const price = win.icecutPrice(sh, tier, r.ps || r.s);
         if (price == null || !(price > 0)) continue;
         iceOut[['', co.id, String(sh).toLowerCase(), normSize(r.s)].join('|')] = {
           rate: price,
-          pcs: win.ICECUT_MOQ(r.s),
+          pcs: r.pcs,
           size: r.s,
         };
         n++;
@@ -267,7 +267,7 @@ if (win.MOISS_PRICE && typeof win.moissRate === 'function') {
       for (const size of Object.keys(win.MOISS_PRICE[sh])) {
         const rate = win.moissRate(sh, size, gr.id);
         if (rate == null || !(rate > 0)) continue;
-        moissOut[[gr.id, '', String(sh).toLowerCase(), normSize(size)].join('|')] = { rate, pcs: 0, size };
+        moissOut[[gr.id, '', String(sh).toLowerCase(), normSize(size)].join('|')] = { rate, pcs: win.moissPcsPerCt(sh, size), size };
         n++;
       }
     }
@@ -310,7 +310,7 @@ if (typeof win.msRate === 'function' && typeof win.msSizes === 'function' && typ
       for (const size of win.msSizes(gr.id, sh) || []) {
         const rate = win.msRate(gr.id, sh, size);
         if (rate == null || !(rate > 0)) continue;
-        msOut[[gr.id, '', String(sh).toLowerCase(), normSize(size)].join('|')] = { rate, pcs: 0, size };
+        msOut[[gr.id, '', String(sh).toLowerCase(), normSize(size)].join('|')] = { rate, pcs: win.pcsPerCt(size), size };
         n++;
       }
     }
@@ -332,7 +332,7 @@ if (typeof win.msRate === 'function' && typeof win.msSizes === 'function' && typ
     for (const sh of shapes) for (const size of win.lgCreatedSizes(sh) || []) {
       const rate = win.lgCreatedCt(sh, size);
       if (rate == null || !(rate > 0)) continue;
-      lgOut[['created', '', String(sh).toLowerCase(), normSize(size)].join('|')] = { rate, pcs: 0, size };
+      lgOut[['created', '', String(sh).toLowerCase(), normSize(size)].join('|')] = { rate, pcs: win.pcsPerCt(size), size };
       n++;
     }
   }
@@ -501,7 +501,13 @@ if ((GRADES.bracelet || []).length) {
     for (const g of source) {
       coloursByGrade[g.id] = baseColours(cat, g.id).map(slimColour);
     }
-    catalog[cat] = { name: c.name, grades, coloursByGrade };
+    // The shop's own shape order, per grade. Key insertion order in the
+    // price tables is NOT this order — moissanite alone ships baguette and
+    // tapered the other way round — so the apps had nothing authoritative to
+    // sort their shape grid by.
+    const shapesByGrade = {};
+    for (const g of source) shapesByGrade[g.id] = shapesFor(cat, g.id);
+    catalog[cat] = { name: c.name, unit: win.catUnit(cat), grades, coloursByGrade, shapesByGrade };
   }
   snapshot.__catalog__ = catalog;
   console.log(`Catalog: ${Object.keys(catalog).length} categories with grade/colour flow.`);

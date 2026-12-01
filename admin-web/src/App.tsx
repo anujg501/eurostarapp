@@ -4,13 +4,16 @@ import { Login } from './screens/Login';
 import { Dashboard } from './screens/Dashboard';
 import { Catalog } from './screens/Catalog';
 import { Media } from './screens/Media';
+import { PolkiPhotos } from './screens/PolkiPhotos';
+import { AlphabetPhotos } from './screens/AlphabetPhotos';
+import { Catalogue } from './screens/Catalogue';
 import { Settings } from './screens/Settings';
 import { Content } from './screens/Content';
 import { Users } from './screens/Users';
 import { Marketing } from './screens/Marketing';
 import { AddCategory } from './screens/AddCategory';
-import { BulkUploadPage } from './screens/BulkUpload';
 import { Pricing } from './screens/Pricing';
+import { PredrilledImages } from './screens/PredrilledImages';
 import { TweaksPanel } from './TweaksPanel';
 
 type ScreenId =
@@ -18,9 +21,12 @@ type ScreenId =
   | 'catalog'
   | 'pricing'
   | 'newcat'
-  | 'bulk'
   | 'media'
+  | 'polkiphotos'
+  | 'alphabetphotos'
+  | 'catalogue'
   | 'colourimages'
+  | 'predrilledimages'
   | 'homethumbs'
   | 'splash'
   | 'repbroadcast'
@@ -34,9 +40,12 @@ const NAV: { id: ScreenId; label: string }[] = [
   { id: 'catalog', label: 'Catalog & availability' },
   { id: 'pricing', label: 'Pricing' },
   { id: 'newcat', label: '＋ Add category' },
-  { id: 'bulk', label: 'Bulk upload' },
   { id: 'media', label: 'Product images' },
+  { id: 'polkiphotos', label: 'Polki design photos' },
+  { id: 'alphabetphotos', label: 'Alphabet letter photos' },
+  { id: 'catalogue', label: 'Catalogue (PDF)' },
   { id: 'colourimages', label: 'Colour images' },
+  { id: 'predrilledimages', label: 'Pre Drilled images' },
   { id: 'homethumbs', label: 'Home thumbnails' },
   { id: 'splash', label: 'Pop-up window' },
   { id: 'repbroadcast', label: 'Rep broadcast' },
@@ -50,9 +59,12 @@ const TITLES: Record<ScreenId, string> = {
   catalog: 'Catalog & availability',
   pricing: 'Pricing',
   newcat: '＋ Add category',
-  bulk: 'Bulk upload',
   media: 'Product images',
+  polkiphotos: 'Polki design photos',
+  alphabetphotos: 'Alphabet letter photos',
+  catalogue: 'Catalogue (PDF)',
   colourimages: 'Colour images',
+  predrilledimages: 'Pre Drilled images',
   homethumbs: 'Home thumbnails',
   splash: 'Pop-up window',
   repbroadcast: 'Rep broadcast',
@@ -205,9 +217,12 @@ export function App() {
             original panel. The Catalog's own "＋ Create new category" button
             still opens the client's dialog. */}
         {screen === 'newcat' && <AddCategory key="newcat" onDone={() => setScreen('catalog')} />}
-        {screen === 'bulk' && <BulkUploadPage />}
         {screen === 'media' && <Media key="products" initialTab="products" />}
+        {screen === 'polkiphotos' && <PolkiPhotos />}
+        {screen === 'alphabetphotos' && <AlphabetPhotos />}
+        {screen === 'catalogue' && <Catalogue />}
         {screen === 'colourimages' && <Media key="colours" initialTab="colours" />}
+        {screen === 'predrilledimages' && <PredrilledImages />}
         {screen === 'homethumbs' && <Media key="thumbs" initialTab="thumbs" />}
         {screen === 'splash' && <Marketing only="splash" />}
         {screen === 'repbroadcast' && <Marketing only="broadcast" />}

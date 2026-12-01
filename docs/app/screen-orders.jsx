@@ -370,11 +370,17 @@ function CartView({ cart, setCart, persona, setRoute, discount }) {
     };
   }));
 
-  const proformaNo = 'PI-' + (persona.account || 'EUR') + '-' + String(Date.now()).slice(-5);
+  // `account` is not a field any persona has ever carried — the customer's code
+  // lives on `code` (CUST-1029). Reading the wrong name meant every proforma
+  // was numbered PI-EUR-… and no account code reached the PDF or the WhatsApp
+  // message, whoever was signed in.
+  const acctCode = persona.code || persona.account || '';
+  const proformaNo = 'PI-' + (acctCode || 'EUR') + '-' + String(Date.now()).slice(-5);
   const todayStr = new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 
   const proformaHTML = () => {
     const rows = cart.map((l) => `<tr>
+      <td style="width:46px;padding-right:0">${l.imageUrl ? '<img src="' + l.imageUrl + '" alt="" style="width:40px;height:40px;object-fit:cover;border-radius:6px;border:1px solid #e4ddcc;display:block">' : ''}</td>
       <td>${l.name || ''}${l.color ? ' · ' + l.color : ''}${l.quality ? ' · ' + l.quality : ''}</td>
       <td>${(findShape(l.shape) || {}).name || l.shape || ''}</td>
       <td>${l.size || ''}</td>
@@ -405,9 +411,9 @@ function CartView({ cart, setCart, persona, setRoute, discount }) {
         <div style="text-align:right"><h1 style="margin:0">PROFORMA INVOICE</h1>
           <div class="meta">${proformaNo}<br>${todayStr}</div></div>
       </div>
-      <div class="bill"><strong>Bill to:</strong> ${persona.company || ''}${persona.account ? ' · ' + persona.account : ''}<br>
+      <div class="bill"><strong>Bill to:</strong> ${persona.company || ''}${acctCode ? ' · ' + acctCode : ''}<br>
         ${persona.location || ''}${persona.gst ? ' · GSTIN ' + persona.gst : ''}</div>
-      <table><thead><tr><th>Product</th><th>Shape</th><th>Size</th><th style="text-align:right">Qty</th><th style="text-align:right">Rate</th><th style="text-align:right">Amount</th></tr></thead>
+      <table><thead><tr><th style="width:46px"></th><th>Product</th><th>Shape</th><th>Size</th><th style="text-align:right">Qty</th><th style="text-align:right">Rate</th><th style="text-align:right">Amount</th></tr></thead>
         <tbody>${rows}</tbody></table>
       <div class="totals">
         <div><span>Subtotal</span><span>${formatINR(subtotal)}</span></div>
@@ -416,7 +422,7 @@ function CartView({ cart, setCart, persona, setRoute, discount }) {
         <div class="grand"><span>Total payable</span><span>${formatINR(grand)}</span></div>
       </div>
       <div class="terms">Payment terms: ${termsShort}. This is a proforma invoice, not a tax invoice. Prices valid 7 days. Dispatch 2–3 business days after confirmation.<br>
-        Eurostar Technologies Inc. · Authorised Distributor for Asia-Pacific: Ganesh Jewellery I Pvt Ltd · Mumbai, Jaipur</div>
+        Ganesh Jewellery India Private Limited (Eurostar Gemstones) · Mumbai, Jaipur</div>
       </body></html>`;
   };
 
@@ -431,7 +437,7 @@ function CartView({ cart, setCart, persona, setRoute, discount }) {
   // Build the caption used both as the WhatsApp text and as the share sheet body.
   const whatsAppCaption = () => {
     const lines = cart.map((l) => `• ${l.name}${l.color ? ' ('+l.color+')' : ''} ${l.size || ''} × ${(l.qty||0).toLocaleString('en-IN')} = ${formatINR(l.lineTotal||0)}`).join('\n');
-    return `*Eurostar — Proforma ${proformaNo}*\n${persona.company || ''}${persona.account ? ' · '+persona.account : ''}\n\n${lines}\n\n*Total payable: ${formatINR(grand)}*\n(${termsShort})`;
+    return `*Eurostar — Proforma ${proformaNo}*\n${persona.company || ''}${acctCode ? ' · '+acctCode : ''}\n\n${lines}\n\n*Total payable: ${formatINR(grand)}*\n(${termsShort})`;
   };
 
   // Text-only fallback (unchanged old behaviour) — used when we can't produce or
@@ -448,7 +454,7 @@ function CartView({ cart, setCart, persona, setRoute, discount }) {
       date: todayStr,
       billTo: {
         company: persona.company || '',
-        account: persona.account || '',
+        account: acctCode,
         location: persona.location || '',
         gst: persona.gst || '',
       },
@@ -767,7 +773,20 @@ function CartView({ cart, setCart, persona, setRoute, discount }) {
 
           <button className="btn btn-accent btn-lg btn-block" style={{ marginTop: 20 }}
                   disabled={belowMin}
-                  onClick={() => !belowMin && setRoute({ name: 'checkout' })}>
+                  onClick={() => {
+                    if (belowMin) return;
+                    // GA4 e-commerce: customer starts checkout with the current cart.
+                    try {
+                      if (window.eurostarTrack) window.eurostarTrack('begin_checkout', {
+                        currency: 'INR',
+                        value: grand || 0,
+                        items: window.eurostarCartItems ? window.eurostarCartItems(cart) : [],
+                      });
+                    } catch (e) {}
+                    // Meta Pixel: customer starts checkout.
+                    try { if (window.fbqTrack) window.fbqTrack('InitiateCheckout', { currency: 'INR', value: grand || 0 }); } catch (e) {}
+                    setRoute({ name: 'checkout' });
+                  }}>
             <IconCheck size={16} /> Proceed to checkout — {formatINR(grand)}
           </button>
           <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
@@ -818,7 +837,7 @@ function CartView({ cart, setCart, persona, setRoute, discount }) {
               <IconWhats size={14} /> WhatsApp trade desk
             </button>
             <button className="btn btn-secondary btn-sm" style={{ justifyContent: 'flex-start' }}>
-              <IconPhone size={14} /> +91 98765 43210
+              <IconPhone size={14} /> +91 77100 65480
             </button>
           </div>
         </div>
@@ -844,7 +863,13 @@ function SummaryMini({ label, value }) {
 }
 
 function formatDate(iso) {
+  // A missing or unparseable date used to render the words "Invalid Date" at
+  // the customer — "Expected by Invalid Date", "invoice due Invalid Date".
+  // Server orders carry no expected-delivery date at all, so say nothing rather
+  // than something broken.
+  if (!iso) return '';
   const d = new Date(iso);
+  if (isNaN(d.getTime())) return '';
   return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 }
 

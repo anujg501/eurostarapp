@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   adminApi,
+  getToken,
   uploadImage,
   productImageKey,
   resolveProductImage,
@@ -13,6 +14,7 @@ import {
   type ProductImages,
 } from '../lib/api';
 import { useImageCropper } from './ImageCropper';
+import { makeZip, type ZipEntry } from '../lib/zip';
 
 // Shared "Save changes" UX for the image screens. Uploads still push the file
 // to storage on pick, but the key→url map (what the Sales App actually reads)
@@ -160,6 +162,22 @@ function ThumbCell({
 
 const titleCase = (s: string) => s.replace(/\b[a-z]/g, (c) => c.toUpperCase());
 
+// Lab Grown Diamonds is a code-driven storefront category (not managed in
+// Admin > Catalog), so the backend category list omits it. Inject it here —
+// right before Lab Grown / Created — so the operator still gets a thumbnail
+// slot for it. Its thumbnail saves under the key the storefront reads
+// ('labdiamond' → /admin/thumbs/categories → eurostar-cat-thumbs-v1).
+function withLabDiamond(list: Category[]): Category[] {
+  if (list.some((c) => c.key === 'labdiamond')) return list;
+  const entry: Category = {
+    key: 'labdiamond', name: 'Lab Grown Diamonds', short: 'Lab Diamonds',
+    blurb: 'CVD EF VVS LAB GROWN DIAMONDS', unit: 'ct', origin: 'Lab Grown',
+    skipGrade: false, count: 0, sortOrder: 0, hidden: false,
+  };
+  const i = list.findIndex((c) => c.key === 'labgrown');
+  return i >= 0 ? [...list.slice(0, i), entry, ...list.slice(i)] : [...list, entry];
+}
+
 function Thumbs() {
   const [cats, setCats] = useState<Category[] | null>(null);
   const [map, setMap] = useState<Record<string, string>>({});
@@ -179,7 +197,7 @@ function Thumbs() {
           adminApi.shapes(),
           adminApi.shapeThumbs(),
         ]);
-        setCats(c);
+        setCats(withLabDiamond(c));
         setMap(m ?? {});
         setShapeMap(sm ?? {});
         // The shape list is whatever the categories use, plus any shape that
@@ -310,6 +328,7 @@ function ProductPhotos({ standalone = false }: { standalone?: boolean } = {}) {
   const [loading, setLoading] = useState(true);
   const { dirty, setDirty, saveState, setSaveState } = useSaveBar();
   const { cropNode, requestCrop } = useImageCropper();
+  const [exporting, setExporting] = useState('');
 
   useEffect(() => {
     (async () => {
@@ -353,6 +372,19 @@ function ProductPhotos({ standalone = false }: { standalone?: boolean } = {}) {
   const effColours = (scoped && GRADE_SCOPED_COLOURS[cat]?.[grade]) || colours;
   const effShapes = (scoped && GRADE_SCOPED_SHAPES[cat]?.[grade]) || shapes;
 
+  // Colours with a family of shades (Aqua CZ #37/#38/#39, TCF Mint/Green/
+  // Arctic/Red) become one row per shade — keyed "<colour>-<shade>", the same
+  // id the storefront resolves — plus a shared "all shades" parent row. A shade
+  // left blank falls back to that parent photo on the storefront.
+  const rowColours: (Colour & { shade?: boolean })[] = effColours.flatMap((c) =>
+    c.subShades && c.subShades.length
+      ? [
+          { id: c.id, name: `${c.name} · all shades`, hex: c.hex },
+          ...c.subShades.map((s) => ({ id: `${c.id}-${s.id}`, name: `${c.name} · ${s.name}`, hex: s.hex, shade: true })),
+        ]
+      : [c],
+  );
+
   // Stage only — nothing reaches the website until Save changes (commitSave).
   const stage = (key: string, dataUrl: string | null) => {
     setImages((imgs) => {
@@ -378,6 +410,32 @@ function ProductPhotos({ standalone = false }: { standalone?: boolean } = {}) {
     }
   };
 
+  // Every stored photo belonging to the selected category — matched by the
+  // "cat|…" key prefix, so it also catches OLD/orphaned keys (e.g. a previous
+  // key format) that never line up with a grid cell and so have no ✕ button.
+  const catName = cats.find((c) => c.key === cat)?.name ?? cat;
+  const catImageKeys = Object.keys(images).filter((k) => k === cat || k.startsWith(cat + '|'));
+
+  // Wipe them all for this category only. Staged like any other edit — nothing
+  // is removed on the website until the operator clicks Save changes.
+  const clearCategory = () => {
+    if (!catImageKeys.length) return;
+    if (
+      !confirm(
+        `Remove ALL ${catImageKeys.length} product photo(s) for “${catName}”, including any old stuck ones? ` +
+          `Only this category is affected. Nothing is deleted on the website until you click Save changes.`,
+      )
+    )
+      return;
+    setImages((imgs) => {
+      const next: ProductImages = {};
+      for (const [k, v] of Object.entries(imgs)) if (!(k === cat || k.startsWith(cat + '|'))) next[k] = v;
+      return next;
+    });
+    setDirty(true);
+    setSaveState('idle');
+  };
+
   const pick = async (key: string, file: File | undefined) => {
     if (!file) return;
     const cropped = await requestCrop(file);
@@ -392,6 +450,148 @@ function ProductPhotos({ standalone = false }: { standalone?: boolean } = {}) {
       setBusyKey('');
     }
   };
+
+  // Rajkot Zirconia's White grade is chosen as two "packets" (AAA Silver / AA
+  // Shampoo) rather than a colour × shape, so the shop shows one packet photo per
+  // type — keyed rajkot|_packet|<sub>, the exact key the storefront reads
+  // (DocUploadCard in product-images.jsx). The normal colour × shape grid can't
+  // reach it, so give it its own upload slots here.
+  const RAJKOT_PACKETS = [
+    { id: 'aaa', name: 'AAA Silver Packet' },
+    { id: 'shampoo', name: 'AA Shampoo Packet' },
+  ];
+
+  // ── Export photos as a ZIP ────────────────────────────────────────────────
+  // Downloads the actual uploaded photos straight from the operator's browser
+  // (where they already are), so it works even when a photo lives on the server.
+  // Grade-scoped keys are "cat|grade|colour|shape"; legacy keys "cat|colour|shape".
+  const EXPORT_CAT_FOLDER: Record<string, string> = {
+    cz: 'Color-CZ',
+    corundum: 'Synthetic-Corundum',
+    alpanite: 'Alpanite',
+  };
+  const shapeOf = (key: string) => {
+    const p = key.split('|');
+    return p[p.length - 1];
+  };
+  const catOf = (key: string) => key.split('|')[0];
+
+  const extForImage = (val: string): string => {
+    if (val.startsWith('data:')) {
+      const m = /^data:image\/([a-z0-9+]+)/i.exec(val);
+      const e = m ? m[1].toLowerCase() : 'jpg';
+      return '.' + (e === 'jpeg' ? 'jpg' : e);
+    }
+    const clean = val.split('?')[0].split('#')[0];
+    const m = /\.(jpe?g|png|webp|gif|avif)$/i.exec(clean);
+    return m ? '.' + m[1].toLowerCase().replace('jpeg', 'jpg') : '.jpg';
+  };
+
+  const bytesForImage = async (key: string, val: string): Promise<Uint8Array | null> => {
+    try {
+      if (val.startsWith('data:')) {
+        const bin = atob(val.slice(val.indexOf(',') + 1));
+        const arr = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        return arr;
+      }
+      // Production photos live on the object store (a different host), which a
+      // browser fetch() cannot read for CORS reasons. Pull the bytes back through
+      // our own origin instead, so this works regardless of where the file lives.
+      const token = getToken();
+      const r = await fetch(`/admin/photo-proxy?key=${encodeURIComponent(key)}`, {
+        headers: { accept: 'image/*', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      });
+      if (r.ok) return new Uint8Array(await r.arrayBuffer());
+      // Last resort: try the raw URL directly (same-origin relative paths, or a
+      // host that happens to allow CORS).
+      const direct = await fetch(val, { headers: { accept: 'image/*' } });
+      if (!direct.ok) return null;
+      return new Uint8Array(await direct.arrayBuffer());
+    } catch {
+      return null;
+    }
+  };
+
+  const zipNameForKey = (key: string, val: string): { folder: string; file: string } => {
+    const parts = key.split('|');
+    let c = '';
+    let grade = '';
+    let colour = '';
+    let shape = '';
+    if (parts.length >= 4) [c, grade, colour, shape] = parts;
+    else if (parts.length === 3) [c, colour, shape] = parts;
+    else [c, colour] = parts;
+    const folder = EXPORT_CAT_FOLDER[c] || cats.find((x) => x.key === c)?.name || c;
+    const file = [grade, colour, shape].filter(Boolean).join('__') + extForImage(val);
+    return { folder, file };
+  };
+
+  const runExport = async (label: string, zipFile: string, match: (key: string) => boolean) => {
+    if (exporting) return;
+    const keys = Object.keys(images).filter((k) => images[k] && match(k));
+    if (!keys.length) {
+      alert('No photos found for that selection yet.');
+      return;
+    }
+    setExporting(label);
+    setError('');
+    try {
+      const entries: ZipEntry[] = [];
+      const used: Record<string, number> = {};
+      let missed = 0;
+      for (const k of keys) {
+        const data = await bytesForImage(k, images[k]);
+        if (!data) {
+          missed++;
+          continue;
+        }
+        const { folder, file } = zipNameForKey(k, images[k]);
+        const baseName = `${folder}/${file}`;
+        let name = baseName;
+        if (used[baseName]) {
+          const dot = file.lastIndexOf('.');
+          const base = dot > 0 ? file.slice(0, dot) : file;
+          const ext = dot > 0 ? file.slice(dot) : '';
+          name = `${folder}/${base}-${used[baseName] + 1}${ext}`;
+        }
+        used[baseName] = (used[baseName] || 0) + 1;
+        entries.push({ name, data });
+      }
+      if (!entries.length) {
+        alert('Could not download any of those photos (network problem?). Nothing was saved.');
+        return;
+      }
+      const blob = makeZip(entries);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = zipFile;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      if (missed) {
+        setError(`Downloaded ${entries.length} photo(s); ${missed} could not be fetched and were skipped.`);
+      }
+    } finally {
+      setExporting('');
+    }
+  };
+
+  const exportMarquiseTrio = () =>
+    runExport(
+      'marquise',
+      'eurostar-marquise-photos.zip',
+      (k) => ['cz', 'corundum', 'alpanite'].includes(catOf(k)) && shapeOf(k) === 'marquise',
+    );
+  const exportThisCategory = () =>
+    runExport('category', `eurostar-${cat || 'category'}-photos.zip`, (k) => k === cat || k.startsWith(cat + '|'));
+  const exportEverything = () => runExport('all', 'eurostar-all-product-photos.zip', () => true);
+
+  const marquiseCount = Object.keys(images).filter(
+    (k) => images[k] && ['cz', 'corundum', 'alpanite'].includes(catOf(k)) && shapeOf(k) === 'marquise',
+  ).length;
 
   if (loading) return <section className="ad-card ad-card-pad ad-muted">Loading…</section>;
 
@@ -429,7 +629,63 @@ function ProductPhotos({ standalone = false }: { standalone?: boolean } = {}) {
             </select>
           </div>
         )}
+        <div style={{ marginLeft: 'auto' }}>
+          <button
+            className="ad-btn ad-btn-ghost ad-danger"
+            disabled={catImageKeys.length === 0}
+            title="Removes every photo for this category, including old stuck ones. Only this category."
+            onClick={clearCategory}
+          >
+            🗑 Clear all photos in this category{catImageKeys.length ? ` (${catImageKeys.length})` : ''}
+          </button>
+        </div>
       </div>
+
+      <div
+        style={{
+          display: 'flex',
+          gap: 10,
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          marginTop: 14,
+          padding: '12px 14px',
+          border: '1px solid var(--line, #e6e2d6)',
+          borderRadius: 10,
+          background: 'var(--paper-2, #faf8f2)',
+        }}
+      >
+        <span style={{ fontWeight: 600, fontSize: 13 }}>⬇ Download photos as ZIP</span>
+        <button
+          className="ad-btn ad-btn-pri ad-btn-sm"
+          disabled={!!exporting}
+          title="Downloads every uploaded Marquise photo across Color CZ, Synthetic Corundum and Alpanite as one .zip."
+          onClick={() => void exportMarquiseTrio()}
+        >
+          {exporting === 'marquise'
+            ? 'Preparing…'
+            : `Marquise — CZ · Corundum · Alpanite${marquiseCount ? ` (${marquiseCount})` : ''}`}
+        </button>
+        <button
+          className="ad-btn ad-btn-ghost ad-btn-sm"
+          disabled={!!exporting || !catImageKeys.length}
+          title="Downloads every uploaded photo in the category selected above."
+          onClick={() => void exportThisCategory()}
+        >
+          {exporting === 'category' ? 'Preparing…' : `This category${catImageKeys.length ? ` (${catImageKeys.length})` : ''}`}
+        </button>
+        <button
+          className="ad-btn ad-btn-ghost ad-btn-sm"
+          disabled={!!exporting}
+          title="Downloads every uploaded product photo across all categories."
+          onClick={() => void exportEverything()}
+        >
+          {exporting === 'all' ? 'Preparing…' : 'Every product photo'}
+        </button>
+        <span className="ad-muted" style={{ fontSize: 12, flexBasis: '100%', marginTop: 2 }}>
+          Photos download straight to this device — real uploaded images, grouped in folders by category.
+        </span>
+      </div>
+
       {scoped && (
         <p className="ad-muted" style={{ marginTop: 10, marginBottom: 0, fontSize: 12.5 }}>
           Each grade has its own photos — switch the grade above to give{' '}
@@ -437,11 +693,49 @@ function ProductPhotos({ standalone = false }: { standalone?: boolean } = {}) {
         </p>
       )}
 
+      {cat === 'rajkot' && (
+        <div style={{ marginTop: 16, padding: 14, border: '1px solid var(--line, #e6e2d6)', borderRadius: 10 }}>
+          <h4 style={{ margin: '0 0 4px' }}>Packet photos — White grade</h4>
+          <p className="ad-muted" style={{ marginTop: 0, marginBottom: 12, fontSize: 12.5 }}>
+            The picture customers see on each White packet card in the shop (AAA Silver / AA Shampoo). Saved with the
+            same <strong>Save changes</strong> button above.
+          </p>
+          <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap' }}>
+            {RAJKOT_PACKETS.map((pk) => {
+              const key = `rajkot|_packet|${pk.id}`;
+              const img = images[key];
+              return (
+                <div key={pk.id} style={{ width: 170 }}>
+                  <div style={{ fontWeight: 600, marginBottom: 6, fontSize: 13 }}>{pk.name}</div>
+                  <div className="pi-cell">
+                    <label className="ad-btn ad-btn-ghost ad-btn-sm">
+                      {img && <img className="pi-thumb" src={img} alt={pk.name} />}
+                      {img ? 'Change' : '＋ Upload'}
+                      <input type="file" accept="image/*" hidden onChange={(e) => pick(key, e.target.files?.[0])} />
+                    </label>
+                    {img && (
+                      <button
+                        className="ad-btn ad-btn-ghost ad-btn-sm ad-danger"
+                        title="Remove"
+                        disabled={busyKey === key}
+                        onClick={() => stage(key, null)}
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {error && <div className="ad-error" style={{ marginTop: 12 }}>{error}</div>}
 
-      {effColours.length === 0 || effShapes.length === 0 ? (
+      {rowColours.length === 0 || effShapes.length === 0 ? (
         <p className="ad-hint" style={{ marginTop: 14 }}>
-          This category has no {effColours.length === 0 ? 'colours' : 'shapes'} yet — add them under Catalog → {cats.find((c) => c.key === cat)?.name} first,
+          This category has no {rowColours.length === 0 ? 'colours' : 'shapes'} yet — add them under Catalog → {cats.find((c) => c.key === cat)?.name} first,
           then each colour × shape gets a photo slot here.
         </p>
       ) : (
@@ -459,10 +753,11 @@ function ProductPhotos({ standalone = false }: { standalone?: boolean } = {}) {
                 </tr>
               </thead>
               <tbody>
-                {effColours.map((col) => (
+                {rowColours.map((col) => (
                   <tr key={col.id}>
-                    <td className="pi-colour">
+                    <td className="pi-colour" style={col.shade ? { paddingLeft: 26 } : undefined}>
                       <i className="ad-sw" style={{ background: col.hex || '#ccc' }} />
+                      {col.shade ? <span style={{ color: 'var(--muted, #8a8a82)', marginRight: 4 }}>↳</span> : null}
                       {col.name}
                     </td>
                     {effShapes.map((sh) => {
@@ -513,6 +808,7 @@ function ProductPhotos({ standalone = false }: { standalone?: boolean } = {}) {
 function ColourImages() {
   const [cats, setCats] = useState<Category[]>([]);
   const [cat, setCat] = useState('');
+  const [grade, setGrade] = useState('');
   const [colours, setColours] = useState<Colour[]>([]);
   const [map, setMap] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
@@ -537,6 +833,12 @@ function ColourImages() {
   }, []);
 
   useEffect(() => {
+    // Grade-scoped categories (Lab Grown, etc.) offer a different colour set per
+    // sub-category — default to the first so the list isn't all colours clubbed.
+    setGrade(GRADE_SCOPED[cat] ? (GRADE_SCOPED_GRADES[cat]?.[0]?.id ?? '') : '');
+  }, [cat]);
+
+  useEffect(() => {
     if (!cat) return;
     (async () => {
       try {
@@ -547,6 +849,12 @@ function ColourImages() {
       }
     })();
   }, [cat]);
+
+  const scoped = !!GRADE_SCOPED[cat];
+  const gradeChoices = GRADE_SCOPED_GRADES[cat] ?? [];
+  // Show only the colours the selected grade offers (its own set, or the
+  // category's base colours when that grade shares them).
+  const effColours = (scoped && GRADE_SCOPED_COLOURS[cat]?.[grade]) || colours;
 
   // Stage only — nothing reaches the website until Save changes (commitSave).
   const stage = (key: string, dataUrl: string | null) => {
@@ -594,16 +902,35 @@ function ColourImages() {
     <section className="ad-card ad-card-pad">
       {cropNode}
       <SaveBar dirty={dirty} saveState={saveState} onSave={() => void commitSave()} />
-      <div className="ad-field-v" style={{ marginBottom: 0, maxWidth: 280 }}>
-        <span className="ad-label">Category</span>
-        <select className="ad-input" style={{ width: '100%' }} value={cat} onChange={(e) => setCat(e.target.value)}>
-          {cats.map((c) => (
-            <option key={c.key} value={c.key}>
-              {c.name}
-            </option>
-          ))}
-        </select>
+      <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+        <div className="ad-field-v" style={{ marginBottom: 0, flex: '1 1 240px', maxWidth: 280 }}>
+          <span className="ad-label">Category</span>
+          <select className="ad-input" style={{ width: '100%' }} value={cat} onChange={(e) => setCat(e.target.value)}>
+            {cats.map((c) => (
+              <option key={c.key} value={c.key}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        {scoped && (
+          <div className="ad-field-v" style={{ marginBottom: 0, flex: '1 1 240px', maxWidth: 280 }}>
+            <span className="ad-label">Sub-category (grade)</span>
+            <select className="ad-input" style={{ width: '100%' }} value={grade} onChange={(e) => setGrade(e.target.value)}>
+              {gradeChoices.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
+      {scoped && (
+        <p className="ad-muted" style={{ marginTop: 10, marginBottom: 0, fontSize: 12.5 }}>
+          Lab Grown has separate colours per sub-category — switch the grade above to upload each set’s colours.
+        </p>
+      )}
 
       {error && (
         <div className="ad-error" style={{ marginTop: 12 }}>
@@ -611,13 +938,13 @@ function ColourImages() {
         </div>
       )}
 
-      {colours.length === 0 ? (
+      {effColours.length === 0 ? (
         <p className="ad-hint" style={{ marginTop: 14 }}>
           This category has no colours yet — add them under Catalog → {cats.find((c) => c.key === cat)?.name} first.
         </p>
       ) : (
         <div className="ad-thumb-grid" style={{ marginTop: 16 }}>
-          {colours.map((col) => {
+          {effColours.map((col) => {
             const key = `${cat}|${col.id}`;
             return (
               <ThumbCell

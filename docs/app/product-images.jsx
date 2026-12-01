@@ -9,7 +9,7 @@ const PIMG_KEY = 'eurostar-product-images-v1';
 // (Mother of Pearl → 'mop': White MOP / Malachite / Black MOP; Multi Sapphires →
 // 'multi': Natural / Synthetic / Ice Cut), so the grade is folded into the key to
 // give each its own photo. Keep in sync with admin-web/src/lib/api.ts.
-const PIMG_GRADE_SCOPED = { mop: true, multisapphire: true, opaque: true, labgrown: true, navratna: true, hollowmop: true, bracelet: true, beads: true, corundum: true, cz: true, pearls: true, rajkot: true };
+const PIMG_GRADE_SCOPED = { mop: true, multisapphire: true, opaque: true, labgrown: true, navratna: true, hollowmop: true, bracelet: true, beads: true, corundum: true, cz: true, pearls: true, rajkot: true, polki: true };
 
 function pimgLoadAll() {
   try { return JSON.parse(localStorage.getItem(PIMG_KEY) || '{}'); }
@@ -33,6 +33,11 @@ function pimgKey(catId, colorId, shape, gradeId) {
 function productImageFor(catId, colorId, shape, gradeId) {
   return (
     getStoredProductImage(catId, colorId, shape, gradeId) ||
+    // Lab Grown Diamonds reuse Moissanite's white-stone photos — same white
+    // diamonds, same shapes — so a photo uploaded for Moissanite shows on Lab
+    // Diamonds too, with no separate upload. A labdiamond-specific photo (if one
+    // is ever uploaded) still wins because it is tried first above.
+    (catId === 'labdiamond' ? getStoredProductImage('moissanite', 'white', shape) : null) ||
     (typeof window.productPhoto === 'function' ? window.productPhoto(colorId) : null)
   );
 }
@@ -51,12 +56,22 @@ function firstProductImageForCat(catId) {
 
 function getStoredProductImage(catId, colorId, shape, gradeId) {
   const all = pimgLoadAll();
-  // A grade-specific photo wins; otherwise fall back to the legacy shared
-  // colour+shape photo, so images uploaded before per-grade support keep
-  // showing on every grade until a grade-specific one replaces them.
-  return all[pimgKey(catId, colorId, shape, gradeId)]
-      || (gradeId && PIMG_GRADE_SCOPED[catId] ? all[pimgKey(catId, colorId, shape)] : null)
-      || null;
+  // Try the exact colour first, then — for a sub-shade — the parent colour.
+  // A sub-shade selection resolves as "<base>-<shade>" (e.g. Aqua CZ #37 =
+  // "aqua-aqua37", Red TCF = "tcf-tcfred"). The admin only uploads against the
+  // parent colour (aqua / tcf), so without this a shade would never find its
+  // shape photo. Sub-shades are the same product in a slightly different tint,
+  // so one upload per colour + shape is meant to cover every shade — a shade
+  // only needs its own photo if the operator uploads one specifically for it.
+  const ids = [colorId];
+  const dash = colorId.lastIndexOf('-');
+  if (dash > 0) ids.push(colorId.slice(0, dash)); // parent colour fallback
+  for (const cid of ids) {
+    const hit = all[pimgKey(catId, cid, shape, gradeId)]
+      || (gradeId && PIMG_GRADE_SCOPED[catId] ? all[pimgKey(catId, cid, shape)] : null);
+    if (hit) return hit;
+  }
+  return null;
 }
 function setStoredProductImage(catId, colorId, shape, dataUrl, gradeId) {
   const all = pimgLoadAll();
@@ -176,7 +191,7 @@ function ProductHero({ category, color, shape, grade, photo, hex, lightenTone })
 
 // Document upload card (warranty card / certificate) — keyed independently of colour/shape.
 // storeKey parts are joined the same way as product images, so it persists in the same store.
-function DocUploadCard({ catId, gradeId, docId, label, caption }) {
+function DocUploadCard({ catId, gradeId, docId, label, caption, defaultImg }) {
   const [img, setImg] = React.useState(() => getStoredProductImage(catId, '_' + docId, gradeId));
   const [busy, setBusy] = React.useState(false);
   const fileRef = React.useRef(null);
@@ -207,6 +222,8 @@ function DocUploadCard({ catId, gradeId, docId, label, caption }) {
       <div className="doc-card-art pad-header-art" style={{ position: 'relative' }}>
         {img
           ? <img src={img} alt={label} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+          : defaultImg
+          ? <img src={defaultImg} alt={label} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
           : <div className="doc-card-empty">{label}</div>}
         <input ref={fileRef} type="file" accept="image/*" onChange={onPick} style={{ display: 'none' }} />
         <button type="button" data-no-zoom className="hero-upload-btn"

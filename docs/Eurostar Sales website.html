@@ -4,6 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Eurostar Gemstones — Wholesale Portal</title>
+  <!-- Google Analytics 4 (loads only once a real Measurement ID is set in ga4.js). -->
+  <script src="ga4.js"></script>
+  <!-- Meta Pixel (customer-facing only; not on Admin/CRM) -->
+  <script src="meta-pixel.js"></script>
   <script>
     /* Auth gate. Runs before anything renders to avoid a flash of content.
      *
@@ -21,6 +25,10 @@
       var LOGIN = 'Eurostar Login.html';
       function toLogin() {
         try {
+          // Remember a deep link (?go=…) so the login page can return the
+          // customer to the exact product they clicked, not the generic shop.
+          var go = new URLSearchParams(location.search).get('go');
+          if (go) localStorage.setItem('eurostar_go', go); else localStorage.removeItem('eurostar_go');
           localStorage.removeItem('eurostar_token');
           localStorage.removeItem('eurostar_refresh');
           localStorage.removeItem('eurostar_authed');
@@ -54,21 +62,16 @@
           .catch(function () { /* offline: keep the app usable */ });
       }
 
-      try {
-        // ?enter=1 is used by the mobile preview frame to skip the round-trip.
-        if (new URLSearchParams(location.search).get('enter') === '1') return;
-
-        var token = localStorage.getItem('eurostar_token');
-        if (!token) return toLogin();
-
-        // Consume the one-time pass so a later refresh re-validates rather than
-        // riding on a stale flag.
-        try { sessionStorage.removeItem('eurostar_enter'); } catch (e) {}
-
-        // Validate for real. Rendering is not blocked on the round trip — if the
-        // token is expired we renew it; only an unrenewable session bounces.
+      // Validate for real. Rendering is not blocked on the round trip — if the
+      // token is expired we renew it; only an unrenewable session bounces.
+      function validateSession() {
+        var tok = null;
+        try { tok = localStorage.getItem('eurostar_token'); } catch (e) {}
+        // No access token, but "keep me signed in" may have stored a refresh
+        // token — renew from it before giving up and showing the login screen.
+        if (!tok) return tryRefresh();
         fetch((window.EUROSTAR_API || location.origin) + '/auth/me', {
-          headers: { authorization: 'Bearer ' + token },
+          headers: { authorization: 'Bearer ' + tok },
         })
           .then(function (r) {
             if (r.status === 401 || r.status === 403) tryRefresh();
@@ -76,6 +79,34 @@
           .catch(function () {
             /* offline: keep the app usable — the API still guards every write */
           });
+      }
+
+      try {
+        // ?enter=1 is used by the mobile preview frame to skip the round-trip.
+        if (new URLSearchParams(location.search).get('enter') === '1') return;
+
+        var token = localStorage.getItem('eurostar_token');
+        // No access token but a remembered refresh token → renew instead of
+        // bouncing to login (and wiping the refresh token in toLogin()).
+        if (!token) return tryRefresh();
+
+        // Consume the one-time pass so a later refresh re-validates rather than
+        // riding on a stale flag.
+        try { sessionStorage.removeItem('eurostar_enter'); } catch (e) {}
+
+        validateSession();
+
+        // …and keep checking. Validating only at page load meant an account
+        // deleted or blocked in the CRM stayed usable for as long as its owner
+        // left the tab open — they were signed out on their next reload, which
+        // might be tomorrow. The server now refuses a deleted or blocked
+        // account on the very next request; this is what turns that refusal
+        // into an actual sign-out on screen rather than pages that quietly
+        // stop working.
+        setInterval(validateSession, 60000);
+        document.addEventListener('visibilitychange', function () {
+          if (!document.hidden) validateSession();
+        });
       } catch (e) {}
     })();
   </script>
@@ -102,7 +133,7 @@
   </script>
   <link rel="stylesheet" href="styles/tokens.css">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Gujarati:wght@400;500;600;700&family=Noto+Sans+Tamil:wght@400;500;600;700&family=Noto+Sans+Telugu:wght@400;500;600;700&family=Noto+Sans+Kannada:wght@400;500;600;700&display=swap">
-  <link rel="stylesheet" href="styles/app.css?v=5">
+  <link rel="stylesheet" href="styles/app.css?v=7">
   <script>
     /* When running inside the review preview (an iframe), always fetch a fresh
        copy of the local stylesheets so cached CSS never masks recent edits.
@@ -181,30 +212,31 @@
 
   <script type="text/babel" src="tweaks-panel.jsx"></script>
   <script src="assets/logo-data.js"></script>
-  <script type="text/babel" src="app/data.jsx?v=15"></script>
+  <script type="text/babel" src="app/data.jsx?v=33"></script>
   <!-- Replaces the built-in catalogue above with the live one from the API.
        Must run after data.jsx (it mutates those arrays) and before app.jsx. -->
-  <script type="text/babel" src="app/catalog-sync.jsx?v=3"></script>
+  <script type="text/babel" src="app/catalog-sync.jsx?v=17"></script>
   <script type="text/babel" src="app/i18n-strings.jsx?v=7"></script>
-  <script type="text/babel" src="app/product-images.jsx?v=4"></script>
+  <script type="text/babel" src="app/product-images.jsx?v=6"></script>
   <script type="text/babel" src="app/icons.jsx?v=4"></script>
   <script type="text/babel" src="app/mop-data.jsx?v=2"></script>
-  <script type="text/babel" src="app/icecut-data.jsx?v=2"></script>
+  <script type="text/babel" src="app/icecut-data.jsx?v=4"></script>
+  <script type="text/babel" src="app/labdiamond-data.jsx?v=2"></script>
   <script type="text/babel" src="app/laser-data.jsx"></script>
   <script type="text/babel" src="app/hollowmop-data.jsx"></script>
-  <script type="text/babel" src="app/shell.jsx?v=2"></script>
-  <script type="text/babel" src="app/screen-home.jsx?v=6"></script>
+  <script type="text/babel" src="app/shell.jsx?v=4"></script>
+  <script type="text/babel" src="app/screen-home.jsx?v=7"></script>
   <script type="text/babel" src="app/screen-catalog.jsx"></script>
-  <script type="text/babel" src="app/screen-browse.jsx?v=9"></script>
+  <script type="text/babel" src="app/screen-browse.jsx?v=31"></script>
   <script type="text/babel" src="app/screen-product.jsx"></script>
-  <script type="text/babel" src="app/screen-orders.jsx"></script>
-  <script type="text/babel" src="app/screen-checkout.jsx?v=4"></script>
-  <script type="text/babel" src="app/screen-order-detail.jsx"></script>
+  <script type="text/babel" src="app/screen-orders.jsx?v=6"></script>
+  <script type="text/babel" src="app/screen-checkout.jsx?v=5"></script>
+  <script type="text/babel" src="app/screen-order-detail.jsx?v=5"></script>
   <!-- Wire Mira's chat to the back room (provides window.claude.complete live). -->
   <script src="app/mira-claude-shim.js"></script>
-  <script type="text/babel" src="app/chatbot.jsx"></script>
-  <script type="text/babel" src="app/app.jsx?v=5"></script>
-  <script src="app/lightbox.js"></script>
+  <script type="text/babel" src="app/chatbot.jsx?v=3"></script>
+  <script type="text/babel" src="app/app.jsx?v=18"></script>
+  <script src="app/lightbox.js?v=5"></script>
 
   <template id="__bundler_thumbnail" data-bg-color="#0E5C4A">
     <svg viewBox="0 0 1200 800" xmlns="http://www.w3.org/2000/svg">

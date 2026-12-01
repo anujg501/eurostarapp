@@ -80,10 +80,11 @@ model OtpCode {
 // ---------------------------------------------------------------------------
 
 model Customer {
-  id          String   @id @default(cuid())
-  code        String   @unique // human-friendly code, e.g. "CUST-1042"
-  name        String // company or contact name
-  contact     String? // contact person, e.g. "Kiran Mehta"
+  id        String   @id @default(cuid())
+  code      String   @unique // human-friendly code, e.g. "CUST-1042"
+  name      String // company / firm name (CRM "Company name")
+  contact     String? // contact person / "Customer name", e.g. "Kiran Mehta"
+  notes       String? // CRM free-text "special notes"
   email       String?
   phone       String?
   city        String?
@@ -529,19 +530,21 @@ model Announcement {
 // reps, and works the pipeline stage. Client supplies the id (LD-…), so create
 // is an upsert.
 model Lead {
-  id           String   @id
-  name         String
-  city         String   @default("")
-  mobile       String   @default("")
-  gst          String   @default("")
-  rep          String   @default("") // assigned repId, or "" when unassigned
-  stage        Int      @default(1)
-  followUp     String   @default("")
-  assigned     Boolean  @default(false)
-  note         String   @default("")
-  flagged      Boolean  @default(false) // matched an existing customer, held for review
-  flagName     String   @default("")
-  flagBy       String   @default("")
+  id        String   @id
+  name      String // company / firm name (bulk-upload "Company name")
+  contact   String   @default("") // contact person / "Customer name"
+  city      String   @default("")
+  mobile    String   @default("")
+  address   String   @default("") // shop address; → Customer.shipAddress on convert
+  gst       String   @default("")
+  rep       String   @default("") // assigned repId, or "" when unassigned
+  stage     Int      @default(1)
+  followUp  String   @default("")
+  assigned  Boolean  @default(false)
+  note      String   @default("")
+  flagged   Boolean  @default(false) // matched an existing customer, held for review
+  flagName  String   @default("")
+  flagBy    String   @default("")
   // Set when the lead reaches "Met & added customer" (stage 2) and a Customer
   // record is created from it. Stops a second customer being made if the lead
   // bounces back and forth across that stage.

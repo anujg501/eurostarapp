@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db';
 import { asyncHandler, ok, failValidation } from '../util/http';
-import { AuthedRequest, authenticate, requireStaff, requireInternal, optionalAuth } from '../auth/middleware';
+import { AuthedRequest, authenticate, requireStaff, requireInternal, requireRole, optionalAuth } from '../auth/middleware';
 import { nextCustomerCode } from '../services/ids';
 
 export const customersRouter = Router();
@@ -47,10 +47,13 @@ customersRouter.get(
         id: c.id,
         code: c.code,
         name: c.name,
+        contact: c.contact,
+        notes: c.notes,
         phone: c.phone,
         city: c.city,
         pincode: c.pincode,
         gstin: c.gstin,
+        shipAddress: c.shipAddress,
         terms: c.terms,
         geo: c.geo,
         // The shopfront photo is a data URL — too heavy to send for every row.
@@ -66,11 +69,14 @@ customersRouter.get(
 // POST /customers — quick-create (name + phone). Rep/office only.
 // A rep-created customer is automatically mapped to that rep.
 const createSchema = z.object({
-  name: z.string().min(1),
+  name: z.string().min(1), // company / firm name
+  contact: z.string().optional(), // contact person ("Customer name")
+  notes: z.string().optional(), // free-text special notes
   phone: z.string().min(6),
   city: z.string().optional(),
   pincode: z.string().optional(),
   gstin: z.string().optional(),
+  shipAddress: z.string().optional(), // shop / delivery address
   terms: z.enum(['cash', '15', '30', '45', '60']).optional(),
   repId: z.string().optional(), // office may assign to a specific rep
   // Field capture from the rep's phone. The photo is a data URL; cap it so a
@@ -82,7 +88,11 @@ const createSchema = z.object({
 customersRouter.post(
   '/',
   authenticate,
-  requireStaff,
+  // requireInternal, not requireStaff: the CRM's Administration console signs
+  // in as role 'admin', which requireStaff (rep|office) excludes — so adding a
+  // customer from the console answered "You do not have permission to do this".
+  // The scoping below already treats anything that is not a rep as office.
+  requireInternal,
   asyncHandler(async (req: AuthedRequest, res) => {
     const parsed = createSchema.safeParse(req.body);
     if (!parsed.success) return failValidation(res, parsed.error);
@@ -133,10 +143,13 @@ customersRouter.post(
       data: {
         code,
         name: d.name,
+        contact: d.contact || null,
+        notes: d.notes || null,
         phone: d.phone,
         city: d.city,
         pincode: d.pincode,
         gstin: d.gstin,
+        shipAddress: d.shipAddress || null,
         gstinNorm,
         terms: d.terms ?? 'cash',
         shopPhoto: d.shopPhoto,
@@ -152,10 +165,13 @@ customersRouter.post(
       id: customer.id,
       code: customer.code,
       name: customer.name,
+      contact: customer.contact,
+      notes: customer.notes,
       phone: customer.phone,
       city: customer.city,
       pincode: customer.pincode,
       gstin: customer.gstin,
+      shipAddress: customer.shipAddress,
       terms: customer.terms,
       geo: customer.geo,
       hasPhoto: !!customer.shopPhoto,
@@ -194,7 +210,7 @@ customersRouter.get(
     if (!(await actorMayTouch(req.user!, c.phone))) return res.status(403).json({ error: 'Not your account' });
 
     return ok(res, {
-      id: c.id, code: c.code, name: c.name, contact: c.contact, email: c.email,
+      id: c.id, code: c.code, name: c.name, contact: c.contact, notes: c.notes, email: c.email,
       phone: c.phone, city: c.city, gstin: c.gstin, terms: c.terms,
       shipAddress: c.shipAddress, billAddress: c.billAddress,
     });
@@ -205,6 +221,7 @@ customersRouter.get(
 const updateSchema = z.object({
   name: z.string().min(1).optional(),
   contact: z.string().optional(),
+  notes: z.string().optional(),
   email: z.string().email().or(z.literal('')).optional(),
   phone: z.string().min(6).optional(),
   city: z.string().optional(),
@@ -270,6 +287,7 @@ customersRouter.put(
       data: {
         ...(d.name !== undefined ? { name: d.name } : {}),
         ...(d.contact !== undefined ? { contact: d.contact } : {}),
+        ...(d.notes !== undefined ? { notes: d.notes || null } : {}),
         ...(d.email !== undefined ? { email: d.email || null } : {}),
         ...(d.phone !== undefined ? { phone: d.phone } : {}),
         ...(d.city !== undefined ? { city: d.city } : {}),
@@ -283,7 +301,7 @@ customersRouter.put(
     });
 
     return ok(res, {
-      id: updated.id, code: updated.code, name: updated.name, contact: updated.contact,
+      id: updated.id, code: updated.code, name: updated.name, contact: updated.contact, notes: updated.notes,
       email: updated.email, phone: updated.phone, city: updated.city, pincode: updated.pincode,
       gstin: updated.gstin, terms: updated.terms, shipAddress: updated.shipAddress,
       billAddress: updated.billAddress, rep: updated.rep?.repId ?? null,
@@ -295,7 +313,9 @@ customersRouter.put(
 customersRouter.get(
   '/:id',
   authenticate,
-  requireStaff,
+  // Same reason: an admin reading a customer record is not a lesser right than
+  // office, and the console shows this screen.
+  requireInternal,
   asyncHandler(async (req, res) => {
     const c = await prisma.customer.findFirst({
       where: { OR: [{ id: req.params.id }, { code: req.params.id }] },
@@ -306,11 +326,58 @@ customersRouter.get(
       id: c.id,
       code: c.code,
       name: c.name,
+      contact: c.contact,
+      notes: c.notes,
       phone: c.phone,
       city: c.city,
       gstin: c.gstin,
       terms: c.terms,
       rep: c.rep?.repId ?? null,
     });
+  })
+);
+
+// DELETE /customers/:id — remove a customer outright (office/admin only).
+//
+// The CRM could previously only *suspend* a login, so a shop keyed in by
+// mistake, or a row created while testing, stayed on the customer master for
+// good. Everything that hangs off the customer goes with it — carts, orders,
+// receipts, enquiries — because the foreign keys allow no other order, and a
+// half-deleted customer is worse than none. The phone number is also the shop's
+// login, so that User goes too; leaving it behind would keep the number
+// occupied and stop the same shop ever signing up again.
+//
+// Irreversible, hence office/admin only and never exposed to reps.
+customersRouter.delete(
+  '/:id',
+  authenticate,
+  requireRole('office', 'admin'),
+  asyncHandler(async (req, res) => {
+    const c = await prisma.customer.findFirst({
+      where: { OR: [{ id: req.params.id }, { code: req.params.id }] },
+    });
+    if (!c) return res.status(404).json({ error: 'Customer not found' });
+
+    const removed = await prisma.$transaction(async (tx) => {
+      const payments = await tx.payment.deleteMany({ where: { customerId: c.id } });
+      // Lines cascade off their order/cart; count them before they go.
+      const orders = await tx.order.findMany({ where: { customerId: c.id }, select: { id: true } });
+      const orderLines = orders.length
+        ? await tx.orderLine.count({ where: { orderId: { in: orders.map((o) => o.id) } } })
+        : 0;
+      // A payment may point at one of these orders without naming the customer.
+      if (orders.length) await tx.payment.deleteMany({ where: { orderId: { in: orders.map((o) => o.id) } } });
+      const orderCount = (await tx.order.deleteMany({ where: { customerId: c.id } })).count;
+      const carts = (await tx.cart.deleteMany({ where: { customerId: c.id } })).count;
+      const rfqs = (await tx.rfq.deleteMany({ where: { customerId: c.id } })).count;
+      await tx.customer.delete({ where: { id: c.id } });
+      let logins = 0;
+      if (c.phone) {
+        logins = (await tx.user.deleteMany({ where: { role: 'customer', phone: c.phone } })).count;
+      }
+      return { payments: payments.count, orders: orderCount, orderLines, carts, rfqs, logins };
+    });
+
+    return ok(res, { deleted: { customer: c.code, ...removed } });
   })
 );

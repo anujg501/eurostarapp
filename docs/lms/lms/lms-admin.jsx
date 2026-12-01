@@ -300,7 +300,11 @@ function LmsScreening({ cands, actions, settings }) {
 // ---------- Approval Queue ----------
 function LmsApproval({ cands, actions }) {
   const all = cands || window.LMS_CANDIDATES;
-  const C = all.filter(c => c.stage === 'recommended');
+  // Only people who actually sat the test and cleared it. Filtering on the
+  // stage alone put candidates here who had never answered a question — a score
+  // on the row from anything but a real sitting was enough to queue them for
+  // hiring, with no city, no experience and no attempt on file.
+  const C = all.filter(window.lmsAwaitingApproval);
   const justHired = all.filter(c => c.stage === 'hired' && c.repId).slice(-4);
   const [rejecting, setRejecting] = aUseState(null);
   const [reason, setReason] = aUseState('');
@@ -464,9 +468,58 @@ function LmsTraining() {
     });
   };
 
+  // One-click: create any of the 18 standard modules that are missing, from the
+  // built-in course definition (window.LMS_MODULES / LMS_MODULE_NOTES) — title,
+  // duration, mandatory flag, sort order and the written key-points. Idempotent:
+  // a module whose title already exists is skipped, so existing modules and the
+  // videos already uploaded to them are never touched. The owner adds each video
+  // afterwards via "+ Add / replace video".
+  const seedStandardModules = () => {
+    if (busy || mods === null) return;
+    const std = window.LMS_MODULES || [];
+    const notes = window.LMS_MODULE_NOTES || {};
+    if (!std.length) { alert('The standard course list did not load — reload the page and try again.'); return; }
+    const have = (mods || []).map(m => (m.title || '').trim().toLowerCase());
+    const missing = std.filter(sm => have.indexOf((sm.title || '').trim().toLowerCase()) < 0);
+    if (!missing.length) { alert('All ' + std.length + ' standard modules already exist — nothing to create.'); return; }
+    if (!confirm('Create ' + missing.length + ' missing module(s) out of ' + std.length + '?\n\nModules you already have (and any videos on them) are left untouched. You can add each video afterwards.')) return;
+    setBusy(true); setComposeErr('');
+    let created = 0;
+    // Sequential so sortOrder / M-number order is preserved and we do not hammer
+    // the API. Walk the full canonical list; skip the ones that already exist.
+    const run = (i) => {
+      if (i >= std.length) {
+        setBusy(false);
+        load();
+        alert('Done — created ' + created + ' module(s). Now add each video with "+ Add / replace video".');
+        return;
+      }
+      const sm = std[i];
+      if (have.indexOf((sm.title || '').trim().toLowerCase()) >= 0) { run(i + 1); return; }
+      const vid = (sm.videos && sm.videos[0]) || {};
+      modApi('/', { method: 'PUT', body: JSON.stringify({
+        title: sm.title,
+        summary: vid.title || undefined,
+        videoDuration: vid.dur || undefined,
+        checklist: notes[sm.code] || [],
+        mandatory: sm.mandatory !== false,
+        sortOrder: i + 1,
+        active: true,
+      }) }).then(res => {
+        if (res.ok && res.data) created++;
+        run(i + 1);
+      });
+    };
+    run(0);
+  };
+
   // Upload a video file to a module. XMLHttpRequest rather than fetch because
   // it reports upload progress — a 300MB file with no progress bar looks frozen.
-  const uploadVideo = (modId, file) => new Promise((resolve) => {
+  // `retry` guards a single renew-and-resend. modApi/qApi already replay a 401
+  // through eurostarRefreshAccess, but this upload is raw XHR and sat outside
+  // that path: a lapsed token threw away the whole file and reported only "the
+  // video upload failed", after the bytes had already gone over the wire.
+  const uploadVideo = (modId, file, retry) => new Promise((resolve) => {
     let token = ''; try { token = localStorage.getItem('eurostar-admin-token') || ''; } catch (e) {}
     const form = new FormData();
     form.append('file', file);
@@ -476,6 +529,19 @@ function LmsTraining() {
     xhr.upload.onprogress = (e) => { if (e.lengthComputable) setUpPct(Math.round((e.loaded / e.total) * 100)); };
     xhr.onload = () => {
       let d = null; try { d = JSON.parse(xhr.responseText); } catch (e) {}
+      if (xhr.status === 401 && retry !== false && window.eurostarRefreshAccess) {
+        setUpPct(0);
+        window.eurostarRefreshAccess().then((ok) => (ok
+          ? uploadVideo(modId, file, false).then(resolve)
+          : resolve({ ok: false, data: d })));
+        return;
+      }
+      // 413 is the reverse proxy, not the app: the file never reached it. Name
+      // the real cause instead of blaming the upload.
+      if (xhr.status === 413) {
+        resolve({ ok: false, data: { error: 'The server refused this file as too large. Ask IT to raise the upload limit (nginx client_max_body_size).' } });
+        return;
+      }
       resolve({ ok: xhr.status >= 200 && xhr.status < 300, data: d });
     };
     xhr.onerror = () => resolve({ ok: false, data: null });
@@ -728,8 +794,16 @@ function LmsTraining() {
         </div>
       );})()}
 
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12 }}>
+        <button className="lms-btn lms-btn-ghost lms-btn-sm" disabled={busy || mods === null} onClick={seedStandardModules}>
+          {busy ? 'Working…' : '↻ Create the 18 standard modules'}
+        </button>
+        <span className="lms-muted" style={{ fontSize: 12 }}>
+          Adds any of the 18 standard modules that are missing (titles, durations & notes). Skips ones you already have — then add each video below.
+        </span>
+      </div>
       <div className="lms-muted" style={{ fontSize: 13, marginBottom: 18 }}>{mods.length} module{mods.length === 1 ? '' : 's'} · MP4 upload or link · English notes</div>
-      {mods.length === 0 && <div className="lms-card lms-card-pad lms-muted" style={{ textAlign: 'center', padding: '30px 0' }}>No training modules yet — add one to get started.</div>}
+      {mods.length === 0 && <div className="lms-card lms-card-pad lms-muted" style={{ textAlign: 'center', padding: '30px 0' }}>No training modules yet — click “Create the 18 standard modules” above, then add a video to each.</div>}
       {mods.map((m, i) => {
         const notes = m.checklist || [];
         const hasVideo = !!(m.summary || m.videoUrl);
@@ -876,6 +950,42 @@ function LmsQuestionBank() {
     });
   };
 
+  // One-click: replace the live question bank with the built-in standard set
+  // (window.LMS_QUESTIONS) — the moderate, course-aligned MCQ / True-False
+  // questions written for the 18 modules. This clears the current questions
+  // first (so old/easy/off-topic ones are removed) and then bulk-loads the
+  // standard set, mapping each question's "M3" code to the real module id via
+  // the modules already loaded from the server. True-False answers convert to
+  // the server's 0=True / 1=False convention; MCQ answers are option indexes.
+  const seedStandardQuestions = () => {
+    if (busy) return;
+    const std = window.LMS_QUESTIONS || [];
+    if (!std.length) { alert('The standard question set did not load — reload the page and try again.'); return; }
+    if (!mods.length) { alert('No modules found. Create the standard modules first (Modules → Create standard modules), then load the questions so each maps to its module.'); return; }
+    const toItem = (q) => {
+      const m = /^M(\d+)$/i.exec(String(q.mod || '').trim());
+      const moduleId = (m && mods[+m[1] - 1]) ? mods[+m[1] - 1].id : ((mods[0] || {}).id || null);
+      if (q.type === 'True-False') return { moduleId, type: 'True-False', prompt: q.q, answer: q.answer ? 0 : 1 };
+      return { moduleId, type: 'MCQ', prompt: q.q, options: q.options, answer: q.answer };
+    };
+    const items = std.map(toItem);
+    const existing = (QALL || []).slice();
+    if (!confirm('Load the standard set of ' + items.length + ' moderate, course-aligned questions?\n\nThis REPLACES the current bank' + (existing.length ? ' of ' + existing.length + ' question(s)' : '') + ' — the existing questions are removed first, then the standard set is added.')) return;
+    setBusy(true); setEditErr('');
+    const delAll = existing.length
+      ? Promise.all(existing.map(q => qApi('/' + q.id, { method: 'DELETE' })))
+      : Promise.resolve();
+    delAll
+      .then(() => qApi('/bulk', { method: 'POST', body: JSON.stringify({ questions: items }) }))
+      .then(res => {
+        setBusy(false);
+        if (!res || !res.ok || !res.data) { flash('✕ Could not load the standard questions — try again.'); load(); return; }
+        const d = res.data;
+        load().then(() => flash('✓ Loaded ' + d.added + ' standard question(s)' + (d.skipped ? ' · ' + d.skipped + ' skipped' : '') + '.'));
+      })
+      .catch(() => { setBusy(false); flash('✕ Could not load the standard questions — try again.'); load(); });
+  };
+
   // Parse a CSV line respecting quotes.
   const parseCsvLine = (line) => {
     const out = []; let cur = '', inQ = false;
@@ -963,6 +1073,7 @@ function LmsQuestionBank() {
         <LmsPageHead title="Question Bank" sub={`${QALL.length} question${QALL.length === 1 ? '' : 's'} · ${mods.length} module${mods.length === 1 ? '' : 's'} · MCQ & True/False`} />
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <input ref={fileRef} type="file" accept=".csv,.xlsx,.xls" onChange={onFile} style={{ display: 'none' }} />
+          <button className="lms-btn lms-btn-ghost" onClick={seedStandardQuestions} disabled={busy} title="Replace the bank with the built-in moderate, course-aligned question set">★ Load standard set</button>
           <button className="lms-btn lms-btn-ghost" onClick={downloadTemplate}>↓ Template</button>
           <button className="lms-btn lms-btn-ghost" onClick={() => fileRef.current && fileRef.current.click()}>⬆ Bulk upload</button>
           <button className="lms-btn lms-btn-ghost" onClick={() => setShowCfg(s => !s)}>⚙ Test config</button>
@@ -1364,10 +1475,25 @@ function LmsReports({ cands }) {
   const passed = tested.filter(c => c.score >= window.LMS_PASS_PCT).length;
   const passRate = tested.length ? Math.round((passed / tested.length) * 100) : 0;
   const avgScore = tested.length ? Math.round(tested.reduce((s, c) => s + c.score, 0) / tested.length) : 0;
-  // source ROI
-  const bySrc = {}; C.forEach(c => { const k = c.source; bySrc[k] = bySrc[k] || { n: 0, hired: 0 }; bySrc[k].n++; if (eff(c) === 'hired') bySrc[k].hired++; });
-  // funnel
-  const stages = ['registered', 'applied', 'screening', 'training', 'recommended', 'hired'];
+  // Source ROI. Grouped on a normalised key: the same source arrives spelled
+  // differently depending on where it was entered ("Google" from the office
+  // form, "google" from the mobile app), and keying on the raw string listed
+  // each spelling as its own channel — the report showed Google and LinkedIn
+  // twice, splitting one channel's hires across two rows. The first spelling
+  // seen supplies the label so it still reads the way the office wrote it.
+  const srcKey = (s) => String(s == null ? '' : s).trim().toLowerCase();
+  const bySrc = {};
+  C.forEach(c => {
+    const k = srcKey(c.source);
+    if (!k) return; // no source recorded — don't invent an "undefined" channel
+    if (!bySrc[k]) bySrc[k] = { n: 0, hired: 0, label: String(c.source).trim() };
+    bySrc[k].n++;
+    if (eff(c) === 'hired') bySrc[k].hired++;
+  });
+  // Funnel. Every stage lmsEffectiveStage can return, so the rows add up to the
+  // application count: 'testing' was missing, and a candidate who had sat the
+  // test appeared in the total while showing in no row at all.
+  const stages = ['registered', 'applied', 'screening', 'training', 'testing', 'recommended', 'hired'];
   const stageCount = {}; window.LMS_STAGES.forEach(s => stageCount[s.id] = 0);
   C.forEach(c => { const s = eff(c); stageCount[s] = (stageCount[s] || 0) + 1; });
   // Real time-to-hire: average days from application to the passing test (falls
@@ -1417,12 +1543,19 @@ function LmsReports({ cands }) {
           <strong style={{ fontFamily: 'var(--font-serif)', fontWeight: 500, fontSize: 16, display: 'block', marginBottom: 14 }}>Source performance (hired / applied)</strong>
           <div className="lms-bars">
             {Object.entries(bySrc).map(([k, v]) => (
-              <div key={k} className="lms-bar-row"><span>{(window.LMS_SOURCES.find(s => s.id === k) || {}).label || k}</span><div className="lms-bar-track"><div className="lms-bar-fill" style={{ width: `${(v.hired / v.n) * 100}%`, background: '#15803D' }} /></div><span style={{ textAlign: 'right', fontWeight: 600 }}>{v.hired}/{v.n}</span></div>
+              <div key={k} className="lms-bar-row"><span>{(window.LMS_SOURCES.find(s => String(s.id).toLowerCase() === k) || {}).label || v.label}</span><div className="lms-bar-track"><div className="lms-bar-fill" style={{ width: `${(v.hired / v.n) * 100}%`, background: '#15803D' }} /></div><span style={{ textAlign: 'right', fontWeight: 600 }}>{v.hired}/{v.n}</span></div>
             ))}
           </div>
         </div>
       </div>
-      <div className="lms-muted" style={{ fontSize: 12.5, marginTop: 14 }}>Time-to-hire (avg): <b>{avgHireDays != null ? '~' + avgHireDays + ' day' + (avgHireDays === 1 ? '' : 's') : '—'}</b> from application to hire · {rejected} rejected.</div>
+      <div className="lms-muted" style={{ fontSize: 12.5, marginTop: 14 }}>
+        {avgHireDays != null
+          ? <>Time-to-hire (avg): <b>{'~' + avgHireDays + ' day' + (avgHireDays === 1 ? '' : 's')}</b> from application to hire · {rejected} rejected.</>
+          // A bare dash left the office guessing whether the figure was broken.
+          // It is withheld only when no hire has both an application date and a
+          // later pass date to measure between.
+          : <>Time-to-hire (avg): <b>not available yet</b> — no hire has both an application date and a later test pass to measure from · {rejected} rejected.</>}
+      </div>
     </div>
   );
 }

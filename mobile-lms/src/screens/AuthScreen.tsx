@@ -231,7 +231,12 @@ export default function AuthScreen({ onSignedIn }: { onSignedIn: () => void }) {
           </>
           )}
 
-          <Field first={!reg} label="Email Address" icon="mail" value={email} onChangeText={setEmail} placeholder="you@email.com" keyboardType="email-address" autoCapitalize="none" />
+          {/* No keyboardType="email-address" here. On this keyboard that mode
+              suppresses the caret — every other field on the screen blinks, the
+              email one did not, and that prop was the only difference between
+              them. The plain keyboard has an @ key anyway; autoCorrect and
+              capitalisation are off so nothing mangles the address. */}
+          <Field first={!reg} label="Email Address" icon="mail" value={email} onChangeText={setEmail} placeholder="you@email.com" autoCapitalize="none" autoCorrect={false} autoComplete="email" />
           <Field label="Password" icon="lock" value={password} onChangeText={setPassword} placeholder={reg ? 'Create a password' : 'Your password'} secureTextEntry autoCapitalize="none" />
 
           {!reg && (
@@ -273,7 +278,10 @@ const styles = StyleSheet.create({
   wrap: { flex: 1, backgroundColor: theme.surface },
   // .cand-pad { padding: 22px 20px 30px } + the mobile rule's 96px Mira clearance.
   // Top-aligned like the web card — centering would push the footer link off-screen.
-  pad: { paddingHorizontal: 20, paddingTop: 22, paddingBottom: 96 },
+  pad: {
+    paddingHorizontal: 20, paddingTop: 22, paddingBottom: 96,
+    width: '100%', maxWidth: 520, alignSelf: 'center',
+  },
 
   logoWrap: { alignItems: 'center', marginBottom: 6 },
   logo: { height: 34, width: 132 },

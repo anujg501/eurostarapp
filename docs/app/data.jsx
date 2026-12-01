@@ -27,6 +27,9 @@ const CATEGORIES = [
   { id: 'corundum', name: 'Synthetic Corrundums', short: 'Corrundum',
     blurb: 'Synthetic / lab-grown gemstones with wide variety.',
     count: 760 },
+  { id: 'labdiamond', name: 'Lab Grown Diamonds', short: 'Lab Diamonds',
+    blurb: 'CVD EF VVS LAB GROWN DIAMONDS',
+    count: 0 },
   { id: 'labgrown', name: 'Lab Grown / Created', short: 'Lab Grown',
     blurb: 'Gemstones with IGI certificate & natural inclusions like real gemstones.',
     count: 2110 },
@@ -42,6 +45,10 @@ const CATEGORIES = [
   { id: 'cz', name: 'Color Cubic Zirconias', short: 'Color CZ',
     blurb: 'Calibrated CZ in 80+ shades. Heat-stable.',
     count: 4860 },
+  { id: 'predrilled', name: 'Pre Drilled Zirconia Stones', short: 'Pre Drilled Zirconia',
+    blurb: 'Zirconia stones pre-drilled for stringing & setting',
+    skipGrade: true,
+    count: 0 },
   { id: 'whitecz', name: 'White Round Cubic Zirconia', short: 'White Round CZ',
     blurb: 'Calibrated white round CZ — heat-stable, fully calibrated.',
     count: 980 },
@@ -57,7 +64,7 @@ const CATEGORIES = [
   { id: 'clover', name: 'Clover', short: 'Clover',
     blurb: 'Four-leaf clover motifs in natural & synthetic stones.',
     count: 240 },
-  { id: 'icecut', name: 'Ice Cut Stones', short: 'Ice Cut',
+  { id: 'icecut', name: 'Ice Cut Stones', short: 'Ice Cut', skipGrade: true,
     blurb: 'Frosted ice-cut stones with a soft matte sparkle.',
     count: 160 },
   { id: 'ourosa', name: 'Ourosa', short: 'Ourosa', skipGrade: true,
@@ -113,6 +120,7 @@ const SHAPES = [
   { id: 'undrilled', name: 'Undrilled', note: 'No hole — ready for setting' },
   { id: 'cabs', name: 'Cabs', note: 'Smooth half-dome cabochon' },
   { id: 'square', name: 'Square', note: 'By corner-to-corner' },
+  { id: 'square-radiant', name: 'Square Radiant', note: 'Square ice-cut radiant' },
   { id: 'cube', name: 'Cube', note: '3-D cube' },
   { id: 'pearoval', name: 'Pear / Oval', note: 'L × W' },
   { id: 'cabochon', name: 'Cabochon', note: 'Domed' },
@@ -133,6 +141,7 @@ const SHAPES = [
   { id: 'butterfly', name: 'Butterfly', note: 'Carved butterfly' },
   { id: 'flower5', name: '5-Petal Flower', note: 'Drilled flower' },
   { id: 'star', name: 'Star', note: '14 mm star' },
+  { id: 'alphabet', name: 'Alphabet', note: 'A–Z faceted letters' },
   { id: 'palm', name: 'Palm', note: 'Hamsa palm motif' },
   { id: 'round-cabs', name: 'Round Cabs', note: 'Round cabochon' },
   { id: 'oval-cabs', name: 'Oval Cabs', note: 'Oval cabochon' },
@@ -464,6 +473,11 @@ const GRADES_BY_CATEGORY = {
       desc: 'Most economical · suitable for mass-produced silver & imitation jewellery',
       tone: 'def-white', basePrice: 62, unit: 'ct', packetPriced: true },
   ],
+  labdiamond: [
+    { id: 'labdiamond', name: 'Lab Grown Diamonds', tier: 'Certified', origin: 'Lab Grown',
+      desc: 'CVD lab-grown diamonds — round priced per carat, fancy shapes price on request',
+      tone: 'def-white', basePrice: 6500, unit: 'ct', fromText: 'from ₹6,500', fromUnit: 'ct' },
+  ],
   labgrown: [
     { id: 'labgrown', name: 'Lab Grown Beryl', tier: 'Certified', origin: 'Lab Grown',
       desc: 'IGI-certified lab-grown gemstones with natural-like inclusions, 100% wax castable',
@@ -553,14 +567,14 @@ const GRADES_BY_CATEGORY = {
     { id: 'aaa', name: 'Natural Multi Sapphires', tier: 'Premium', origin: 'Natural Gemstones',
       desc: 'Vivid lab corundum, eye-clean — sold by the strip',
       tone: 'royal-blue', basePrice: 320, unit: 'strip', fromText: 'from ₹3,500', fromUnit: 'strip' },
-    { id: 'labcreated', name: 'Lab Created Sapphires', tier: 'Premium', origin: 'Lab Grown',
-      desc: 'Lab-created sapphire strips — consistent colour, sold by the strip, can be certified by IGI as "Lab Grown"',
+    { id: 'labcreated', name: 'Lab Sapphire', tier: 'Premium', origin: 'Lab Grown',
+      desc: 'Lab-grown sapphire strips — consistent colour, sold by the strip, can be certified by IGI as "Lab Grown". Each strip is approximately 7 inches long (all shapes & sizes).',
       tone: 'royal-blue', basePrice: 300, unit: 'strip', fromText: 'from ₹300', fromUnit: 'strip' },
     { id: 'aa', name: 'Synthetic Multi Sapphires', tier: 'Commercial', origin: 'Multi Strips',
-      desc: 'Combination of Zirconia & synthetic Corrundums',
+      desc: 'Combination of Zirconia & synthetic Corrundums. Each strip is approximately 7 inches long (all shapes & sizes).',
       tone: 'royal-blue', basePrice: 210, unit: 'strip', fromText: 'from ₹210', fromUnit: 'strip' },
     { id: 'icecut', name: 'Ice Cut Multi Sapphires', tier: 'Ice Cut', origin: 'Lab Grown',
-      desc: 'Crushed ice cutting on multi sapphire strips — maximum brilliance, sold by the strip',
+      desc: 'Crushed ice cutting on multi sapphire strips — maximum brilliance, sold by the strip. Each strip is approximately 7 inches long (all shapes & sizes).',
       tone: 'royal-blue', basePrice: 420, unit: 'strip', fromText: 'from ₹4,500', fromUnit: 'strip' },
   ],
   cabochon: [
@@ -644,11 +658,31 @@ const GRADES_BY_CATEGORY = {
     { id: 'evileye', name: 'Real MOP Evil Eye', tier: 'Natural MOP', desc: 'Real mother of pearl with evil-eye motif',
       tone: 'def-white', basePrice: 40, unit: 'pc' },
   ],
+  predrilled: [
+    { id: 'predrilled', name: 'Pre Drilled Zirconia', tier: 'Standard', origin: 'Zirconia',
+      desc: 'Zirconia stones pre-drilled for stringing & setting', tone: 'def-white', basePrice: 15, unit: 'pkt' },
+  ],
   bracelet: [
     { id: 'rolex',   name: 'Rolex Style',   tier: 'Fashion', desc: 'Rolex-style bracelet',
-      tone: 'def-white', basePrice: 850, unit: 'pc' },
+      tone: 'def-white', basePrice: 500, unit: 'pc' },
     { id: 'cartier', name: 'Cartier Style', tier: 'Fashion', desc: 'Cartier-style bracelet',
-      tone: 'def-white', basePrice: 950, unit: 'pc' },
+      tone: 'def-white', basePrice: 750, unit: 'pc' },
+    { id: 'matrix',        name: 'Matrix',         tier: 'Fashion', desc: 'Matrix link bracelet',
+      tone: 'def-white', basePrice: 750, unit: 'pc' },
+    { id: 'obsidian',      name: 'Obsidian',       tier: 'Fashion', desc: 'Obsidian bead bracelet',
+      tone: 'def-white', basePrice: 500, unit: 'pc' },
+    { id: 'omega',         name: 'Omega',          tier: 'Fashion', desc: 'PU rope bracelet',
+      tone: 'def-white', basePrice: 250, unit: 'pc' },
+    { id: 'alpha',         name: 'Alpha',          tier: 'Fashion', desc: 'Steel rope bracelet',
+      tone: 'def-white', basePrice: 250, unit: 'pc' },
+    { id: 'designer-rakhi', name: 'Designer Rakhi', tier: 'Fashion', desc: 'Double-lock designer rakhi',
+      tone: 'def-white', basePrice: 200, unit: 'pc' },
+    { id: 'magnetic-halo', name: 'Magnetic Halo',  tier: 'Fashion', desc: 'Magnetic-clasp halo bracelet',
+      tone: 'def-white', basePrice: 750, unit: 'pc' },
+    { id: 'crimson',       name: 'Crimson',        tier: 'Fashion', desc: 'PU flat band bracelet',
+      tone: 'def-white', basePrice: 500, unit: 'pc' },
+    { id: 'gents-heavy',   name: 'Gents Heavy',    tier: 'Fashion', desc: 'Braided gents heavy bracelet',
+      tone: 'def-white', basePrice: 750, unit: 'pc' },
   ],
   hollowmop: [
     { id: 'white', name: 'White MOP', tier: 'Natural', desc: 'Hollow white mother of pearl shapes',
@@ -688,23 +722,24 @@ const GRADES_BY_CATEGORY = {
 
 // Shapes offered per category
 const SHAPES_BY_CATEGORY = {
-  moissanite: ['round','oval','pear','princess','cushion','emerald','marquise','heart','asscher','radiant','trillion','triangle','square-radiant','star','baguette','tapered'],
+  moissanite: ['round','oval','pear','princess','cushion','emerald','marquise','heart','asscher','radiant','trillion','triangle','square-radiant','star','baguette','tapered','alphabet'],
   rajkot:     ['round'],
   cz:         ['round','oval','pear','princess','cushion','marquise','baguette','tapered','heart','trillion'],
   whitecz:    ['round'],
   whitefancy: ['oval','pear','princess','cushion','marquise','heart','baguette','tapered'],
+  labdiamond: ['round','oval','pear','princess','cushion','emerald','marquise','heart','baguette','tapered'],
   labgrown:   ['oval','round','pear','cushion','emerald','heart','baguette','tapered'],
   fancycut:   ['trillion','pear','heart','marquise','baguette','tapered'],
   mop:        ['round','pearoval','square','heart','marquise','triangle','baguette','bellflower','bulgari','butterfly','natrivershell'],
   pearls:     ['fulldrilled','undrilled','halfdrilled','cabs'],
   navratna:   ['round','oval','pear','cushion','marquise','heart'],
   clover:     ['clover'],
-  icecut:     ['oval','pear','oblong','radiant','square','round','cushion','marquise'],
+  icecut:     ['heart','oval','pear','radiant','square-radiant','cushion','oblong-cushion'],
   ourosa:     ['round'],
   beads:      ['plain-beads','faceted-beads','oval-maniya','drops'],
   laser:      ['round','marquise','oval','pear','square','heart','curved-trillion','cushion','oblong-cushion','asscher','radiant','baguette-prince','baguette-step','tapered-baguette','triangle','octagon'],
   alpanite:   ['round','oval','pear','princess','cushion','asscher','trillion','triangle','marquise','heart','baguette-step','octagon-step','octagon-princess'],
-  multisapphire: ['round','princess','oval','pear','octagon-step','octagon-princess','radiant','baguette','marquise','trillion','heart','hexagon','long-hexa','tarpozid','kite','cushion'],
+  multisapphire: ['round','princess','oval','pear','octagon-step','octagon-princess','radiant','baguette','marquise','trillion','heart'],
   cabochon:   ['round','oval','pear','marquise','pearoval','square'],
   highdensity:['round'],
   corundum:   ['round','oval','cushion','pear','baguette','tapered'],
@@ -726,6 +761,162 @@ const NAVRATNA_SHAPES_BY_GRADE = {
   natural: ['round','oval','pear','cushion','marquise'],
   created: ['round'],
 };
+
+// ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Moissanite DEF White — "Alphabet" shape: faceted A–Z letters, sold by piece
+// at a flat rate. Each letter carries its own carat weight and finished mm
+// size (from the factory packing sheet). Only the letters listed here exist;
+// letters absent from the sheet are not offered. Ordered by piece, not carat.
+// ---------------------------------------------------------------------------
+const MOISS_ALPHABET_PRICE = 5000; // ₹ per piece, fixed for every letter
+// [ letter, carat weight, finished size in mm ]
+const MOISS_ALPHABET = [
+  ['A', 1.00, '8 × 7 × 3.5'],
+  ['B', 1.60, '8 × 6'],
+  ['C', 0.90, '8 × 7'],
+  ['D', 1.60, '8 × 7'],
+  ['E', 1.30, '8 × 7'],
+  ['F', 1.20, '8 × 7'],
+  ['G', 1.40, '8 × 7'],
+  ['I', 1.00, '8 × 5'],
+  ['J', 1.00, '8 × 6.5'],
+  ['K', 1.40, '8 × 7'],
+  ['L', 1.10, '8 × 7'],
+  ['M', 1.40, '8 × 8'],
+  ['N', 1.40, '8 × 7'],
+  ['P', 1.30, '8 × 6.5'],
+  ['R', 1.55, '8 × 6.5'],
+  ['S', 1.10, '8 × 6'],
+  ['T', 1.10, '8 × 7'],
+  ['U', 1.40, '8 × 6.5'],
+  ['V', 0.70, '8 × 7'],
+  ['Y', 1.10, '8 × 7'],
+];
+// The letters, as the "sizes" of the alphabet shape (used for the shape-card count).
+function moissAlphabetSizes(shape) {
+  return shape === 'alphabet' ? MOISS_ALPHABET.map((r) => r[0]) : [];
+}
+// Full per-letter detail for the order pad.
+function moissAlphabetList() {
+  return MOISS_ALPHABET.map((r) => ({ letter: r[0], ct: r[1], dim: r[2] }));
+}
+// One letter's SKU: fixed price + its weight & size.
+function moissAlphabetSku(letter) {
+  const r = MOISS_ALPHABET.find((x) => x[0] === String(letter || '').toUpperCase());
+  return r ? { price: MOISS_ALPHABET_PRICE, ct: r[1], dim: r[2] } : null;
+}
+Object.assign(window, { MOISS_ALPHABET_PRICE, moissAlphabetSizes, moissAlphabetList, moissAlphabetSku });
+
+// ---------------------------------------------------------------------------
+// White Fancy (Au Desus) — "Alphabet" shape: faceted A–Z letters in white CZ,
+// sold by piece at a flat rate. Each letter carries its own carat weight and
+// finished mm size (from the factory card). Full A–Z.
+// ---------------------------------------------------------------------------
+const WF_ALPHABET_PRICE = 1200; // ₹ per piece, fixed for every letter
+// [ letter, carat weight, finished size in mm ]
+const WF_ALPHABET = [
+  ['A', 3.00, '9.0 × 7.0 × 3.0'],
+  ['B', 4.00, '9.0 × 7.0 × 3.0'],
+  ['C', 2.70, '9.0 × 7.0 × 3.0'],
+  ['D', 3.90, '9.0 × 7.0 × 3.0'],
+  ['E', 2.75, '9.0 × 7.0 × 2.7'],
+  ['F', 2.75, '9.0 × 7.0 × 3.0'],
+  ['G', 2.80, '9.0 × 7.0 × 3.0'],
+  ['H', 3.15, '9.0 × 7.0 × 3.0'],
+  ['I', 3.20, '9.0 × 7.0 × 3.0'],
+  ['J', 2.30, '9.0 × 7.0 × 2.7'],
+  ['K', 3.00, '9.0 × 7.0 × 3.0'],
+  ['L', 2.20, '9.0 × 7.0 × 3.0'],
+  ['M', 3.50, '7.0 × 9.0 × 3.0'],
+  ['N', 3.70, '9.0 × 7.0 × 3.0'],
+  ['O', 3.65, '9.0 × 7.0 × 3.0'],
+  ['P', 3.35, '9.0 × 7.0 × 3.0'],
+  ['Q', 3.50, '8.0 × 7.0 × 3.0'],
+  ['R', 3.60, '9.0 × 7.0 × 3.0'],
+  ['S', 2.50, '9.0 × 7.0 × 3.0'],
+  ['T', 2.40, '9.0 × 7.0 × 3.0'],
+  ['U', 2.85, '9.0 × 7.0 × 3.0'],
+  ['V', 2.10, '9.0 × 7.0 × 3.0'],
+  ['W', 3.05, '7.0 × 9.0 × 3.0'],
+  ['X', 2.50, '9.0 × 6.0 × 3.0'],
+  ['Y', 2.05, '9.0 × 7.0 × 3.0'],
+  ['Z', 3.35, '9.0 × 7.0 × 3.0'],
+];
+function wfAlphabetSizes(shape) {
+  return shape === 'alphabet' ? WF_ALPHABET.map((r) => r[0]) : [];
+}
+function wfAlphabetList() {
+  return WF_ALPHABET.map((r) => ({ letter: r[0], ct: r[1], dim: r[2] }));
+}
+function wfAlphabetSku(letter) {
+  const r = WF_ALPHABET.find((x) => x[0] === String(letter || '').toUpperCase());
+  return r ? { price: WF_ALPHABET_PRICE, ct: r[1], dim: r[2] } : null;
+}
+Object.assign(window, { WF_ALPHABET_PRICE, wfAlphabetSizes, wfAlphabetList, wfAlphabetSku });
+
+// ---------------------------------------------------------------------------
+// Pre Drilled Zirconia Stones — 39 pre-drilled white zirconia stones, each a
+// distinct shape + finished mm size, sold by the piece with a 1,000-pc MOQ.
+// Two drill options: one-side (₹15/pc) or two-side (₹25/pc). Photos are
+// uploaded in Admin (Pre Drilled images) and resolved by imgNo. Shapes were
+// identified from the reference photos; sizes are the labelled mm dimensions.
+// [ imgNo, shapeName, size mm ]
+// ---------------------------------------------------------------------------
+const PREDRILLED_PRICE_1 = 15;   // ₹ per piece, one-side drill
+const PREDRILLED_PRICE_2 = 25;   // ₹ per piece, two-side drill
+const PREDRILLED_MOQ = 1000;     // minimum pieces per item
+const PREDRILLED_STONES = [
+  ['01', 'Shield',        '8 × 7'],
+  ['02', 'Octagon',       '8 × 8'],
+  ['03', 'Double Cone',   '3 × 6'],
+  ['04', 'Lozenge',       '7.5 × 3.5'],
+  ['05', 'Pentagon',      '6 × 6'],
+  ['06', 'Pentagon',      '4.5 × 3'],
+  ['07', 'Long Drop',     '10 × 5'],
+  ['08', 'Hexagon',       '6.0'],
+  ['09', 'Fan',           '7.5 × 6'],
+  ['10', 'Clover',        '6 × 6'],
+  ['11', 'Half Round',    '5.0'],
+  ['12', 'Baguette',      '4 × 8'],
+  ['13', 'Long Hexagon',  '7 × 3.5'],
+  ['14', 'Half Round',    '5.7 × 5.9'],
+  ['15', 'Flower',        '5.0'],
+  ['16', 'Kite',          '7.5 × 4'],
+  ['17', 'Pear',          '4.5 × 8'],
+  ['18', 'Half Hex',      '5 × 2.5'],
+  ['19', 'Lips',          '6 × 4'],
+  ['20', 'Drop Kite',     '4 × 6'],
+  ['21', 'Pentagon',      '5 × 5'],
+  ['22', 'Kite',          '3 × 6'],
+  ['23', 'Hexagon',       '7 × 4'],
+  ['24', 'Heart',         '5 × 4'],
+  ['25', 'Hexagon',       '4.0'],
+  ['26', 'Half Hex',      '5 × 2.5 B'],
+  ['27', 'Crescent',      '8.5 × 3.5'],
+  ['28', 'Kite',          '6.5 × 4'],
+  ['29', 'Half Baguette', '6 × 3'],
+  ['30', 'Pear',          '3 × 6'],
+  ['31', 'Drop',          '5 × 2.5'],
+  ['32', 'Long Hexagon',  '7 × 3'],
+  ['33', 'Heart',         '4 × 3.5'],
+  ['34', 'Half Moon',     '3 × 6'],
+  ['35', 'Hexagon',       '5 × 3'],
+  ['36', 'Pear',          '4.5 × 3'],
+  ['37', 'Point Hex',     '5 × 2'],
+  ['38', 'Kite',          '5 × 4'],
+  ['39', 'Rhomb',         '5 × 2.5 C'],
+];
+function predrilledStones() {
+  return PREDRILLED_STONES.map((r) => ({ id: r[0], shape: r[1], size: r[2] }));
+}
+// One stone's photo: the admin upload keyed  predrilled | white | pd-<imgNo>.
+// Falls back to null (the pad draws a placeholder) until a photo is uploaded.
+function predrilledImg(id) {
+  return (window.getStoredProductImage
+    ? window.getStoredProductImage('predrilled', 'white', 'pd-' + id) : null) || null;
+}
+Object.assign(window, { PREDRILLED_STONES, predrilledStones, predrilledImg, PREDRILLED_PRICE_1, PREDRILLED_PRICE_2, PREDRILLED_MOQ });
 
 // Pearls: drilling/format options depend on the chosen grade (Natural vs Created).
 const PEARL_SHAPES_BY_GRADE = {
@@ -765,16 +956,16 @@ const PEARL_COLORS_BY_GRADE = {
   ],
 };
 
-// Corundum: EXCEL AAA carries Blue 34 + White in addition to the rubies;
+// Corundum: EXCEL AAA carries Blue 34 in addition to the rubies;
 // DECCAN AA is rubies only.
 const CORUNDUM_COLORS_BY_GRADE = {
   aaa: [
-    // EXCEL AAA carries only Ruby 5, Blue 34 and White.
+    // EXCEL AAA carries only Ruby 5 and Blue 34.
     // Ruby 5 (VGI) prices loaded from a sheet — restrict to the shapes it prices.
     { id: 'ruby5',  name: 'Ruby 5',  hex: '#8B1E2E',
       shapes: ['round','oval','pear','marquise','princess','octagon-princess','heart'] },
-    { id: 'blue34', name: 'Blue 34', hex: '#1E3A8A' },
-    { id: 'white',  name: 'White',   hex: '#F2EFE8' },
+    { id: 'blue34', name: 'Blue 34', hex: '#1E3A8A',
+      shapes: ['round','oval','pear','marquise','princess','cushion','heart','baguette','octagon-princess'] },
   ],
   aa: [
     // Deccan Ruby 2 / Ruby 3 (same price) loaded from RIVEN sheet (per piece).
@@ -1231,7 +1422,7 @@ const CZ_COLORS_BY_GRADE = {
     { id: 'tanzanite', name: 'Tanzanite',  hex: '#5B5BC4',
       shapes: ['round','oval','pear','marquise','princess','cushion','heart','trillion','triangle','octagon-step','octagon-princess','oblong-cushion','baguette'] },
     { id: 'tcf',       name: 'TCF Colours', hex: '#2E9C8E',
-      shapes: ['round','oval','pear','marquise','baguette','octagon-step','princess','heart','triangle','trillion','star'],
+      shapes: ['round','oval','pear','marquise','baguette','octagon-step','princess','heart','triangle','trillion'],
       subShades: [
       { id: 'tcfmint',  name: 'Mint Green TCF',  hex: '#7EC8A8' },
       { id: 'tcfgreen', name: 'Green TCF',       hex: '#2E8C5C' },
@@ -1268,6 +1459,28 @@ const CZ_COLORS_BY_GRADE = {
 // Lab Grown: the certified "Lab Grown Gemstones" grade carries the full colour
 // range; "Created Coloured Gemstones" has its own four coded stones.
 const LABGROWN_COLORS_BY_GRADE = {
+  // Lab Grown Beryl carries its own 16-colour range. This is listed explicitly
+  // (rather than falling back to COLORS_BY_CATEGORY.labgrown) so the admin's
+  // add-colour overlay — which the server lifts as the UNION of all three
+  // grades' colours — can never leak Created/Corundum colours onto Beryl.
+  labgrown: [
+    { id: 'pigeon',      name: 'Pigeon Blood',   hex: '#8B1E2E' },
+    { id: 'fairypink',   name: 'Fairy Pink',     hex: '#E6A4B4' },
+    { id: 'zambia',      name: 'Zambia Emerald', hex: '#0E5C4A' },
+    { id: 'royalblue',   name: 'Royal Blue',     hex: '#1E3A8A' },
+    { id: 'sakura',      name: 'Sakura Pink',    hex: '#F0B9C8', sizeMin: 6.00 },
+    { id: 'padparadscha',name: 'Padparadscha',   hex: '#E8895B', sizeMin: 6.00 },
+    { id: 'hotpink',     name: 'Hot Pink',       hex: '#D6336C', sizeMin: 6.00 },
+    { id: 'royalred',    name: 'Royal Red',      hex: '#A01828', sizeMin: 6.00 },
+    { id: 'lavender',    name: 'Lavender',       hex: '#9C7DC2', sizeMin: 6.00 },
+    { id: 'alexander',   name: 'Alexander',      hex: '#6E7BB8', sizeMin: 6.00 },
+    { id: 'bluedemon',   name: 'Blue Demon',     hex: '#2342A8', sizeMin: 6.00 },
+    { id: 'cornflower',  name: 'Cornflower',     hex: '#5B7BC4', sizeMin: 6.00 },
+    { id: 'pariba',      name: 'Pariba',         hex: '#1FA9A0', sizeMin: 6.00 },
+    { id: 'columbia',    name: 'Columbia',       hex: '#1E7A52', sizeMin: 6.00 },
+    { id: 'sunny',       name: 'Sunny Orange',   hex: '#E8842E', sizeMin: 6.00 },
+    { id: 'canary',      name: 'Canary Yellow',  hex: '#E2C233', sizeMin: 6.00 },
+  ],
   created: [
     { id: 'z8483', name: 'Z-8483 Pink Tourmaline', hex: '#E0567E', sizeMin: 4.00 },
     { id: 'z22',   name: 'Z-22 Zambia Emerald',    hex: '#0E5C4A', sizeMin: 4.00 },
@@ -1365,43 +1578,30 @@ const COLORS_BY_CATEGORY = {
   navratna: [
     { id: 'mixed', name: 'Mixed (9 stones)', hex: '#8B1E2E' },
   ],
+  // Ice Cut — 24 named G-code colours (flat list). Each carries its price `tier`
+  // (white / normal / special1 / special2 / paribas) from the ICE CUT price sheet
+  // (006_ICE_CUT, GJ 01-10-26). Pricing: icecut-data.jsx looks up the tier column.
   icecut: [
-    { id: 'white', name: 'White', hex: '#F2EFE8' },
-    { id: 'champagne', name: 'Champagne', hex: '#D8C9A8' },
-    { id: 'grey', name: 'Grey', hex: '#8A8A82' },
+    { id: 'g14', name: 'G14 Medium Yellow',         hex: '#E8C240', tier: 'normal' },
+    { id: 'g15', name: 'G15 Light Yellow',          hex: '#EDD873', tier: 'normal' },
+    { id: 'g40', name: 'G40 White',                 hex: '#F2EFE8', tier: 'white' },
+    { id: 'g18', name: 'G18 Fancy Green',           hex: '#7FB84E', tier: 'special2' },
+    { id: 'g19', name: 'G19 Middle Green',          hex: '#4CA64C', tier: 'special2' },
+    { id: 'g20', name: 'G20 Deep Green',            hex: '#2E7D4F', tier: 'special2' },
+    { id: 'g21', name: 'G21 Emerald Green',         hex: '#1F7A52', tier: 'special2' },
+    { id: 'g28', name: 'G28 Paraiba Green',         hex: '#3FB8A0', tier: 'paribas' },
+    { id: 'g30', name: 'G30 Ice Blue',              hex: '#BFE0ED', tier: 'special2' },
+    { id: 'g31', name: 'G31 Sky Blue',              hex: '#8FC7E8', tier: 'special2' },
+    { id: 'g32', name: 'G32 Light Aquamarine',      hex: '#AEDCE6', tier: 'special2' },
+    { id: 'g33', name: 'G33 Medium Aquamarine',     hex: '#6FC4D8', tier: 'special2' },
+    { id: 'g38', name: 'G38 Medium Fancy Blue',     hex: '#3E7BD0', tier: 'special2' },
+    { id: 'g35', name: 'G35 Sapphire Blue',         hex: '#27409A', tier: 'special2' },
+    { id: 'g56', name: 'G56 Light Fancy Purple Blue', hex: '#9AA6E0', tier: 'normal' },
+    { id: 'g55', name: 'G55 Fancy Purple',          hex: '#8E4FB0', tier: 'special1' },
+    { id: 'g44', name: 'G44 Medium Pink',           hex: '#E088A8', tier: 'normal' },
+    { id: 'g45', name: 'G45 Dark Pink',             hex: '#D14C84', tier: 'special1' },
   ],
-  icecut: [
-    { id: 'white', name: 'White', hex: '#F2EFE8', codes: 'G40',
-      subShades: [{ id: 'g40', name: 'G40', hex: '#F2EFE8' }] },
-    { id: 'normal', name: 'Normal', hex: '#E2B43A', codes: 'G01·G02·G07·G08·G12–G15·G41·G44·G56·G66',
-      subShades: [
-        {id:'g01',name:'G01',hex:'#E2B43A'},{id:'g02',name:'G02',hex:'#D4A830'},
-        {id:'g07',name:'G07',hex:'#62A8D0'},{id:'g08',name:'G08',hex:'#9090C8'},
-        {id:'g12',name:'G12',hex:'#D0C840'},{id:'g13',name:'G13',hex:'#50A878'},
-        {id:'g14',name:'G14',hex:'#D07880'},{id:'g15',name:'G15',hex:'#4888C8'},
-        {id:'g41',name:'G41',hex:'#90C090'},{id:'g44',name:'G44',hex:'#C84878'},
-        {id:'g56',name:'G56',hex:'#8898D0'},{id:'g66',name:'G66',hex:'#E0A8C0'},
-      ] },
-    { id: 'special1', name: 'Special 1', hex: '#C0432E', codes: 'G03·G04·G05·G16·G45·G46·G52·G55·G58·G59·G62',
-      subShades: [
-        {id:'g03',name:'G03',hex:'#C0432E'},{id:'g04',name:'G04',hex:'#D05838'},
-        {id:'g05',name:'G05',hex:'#B83060'},{id:'g16',name:'G16',hex:'#C85828'},
-        {id:'g45',name:'G45',hex:'#D87848'},{id:'g46',name:'G46',hex:'#C04060'},
-        {id:'g52',name:'G52',hex:'#A83050'},{id:'g55',name:'G55',hex:'#D06840'},
-        {id:'g58',name:'G58',hex:'#B84838'},{id:'g59',name:'G59',hex:'#C06070'},
-        {id:'g62',name:'G62',hex:'#B05090'},
-      ] },
-    { id: 'special2', name: 'Special 2', hex: '#2A6FDB', codes: 'G17–G21·G30–G39',
-      subShades: [
-        {id:'g17',name:'G17',hex:'#2A6FDB'},{id:'g18',name:'G18',hex:'#3878D0'},
-        {id:'g19',name:'G19',hex:'#2060C8'},{id:'g20',name:'G20',hex:'#4878C0'},
-        {id:'g21',name:'G21',hex:'#3068D8'},{id:'g30',name:'G30',hex:'#2858C0'},
-        {id:'g31',name:'G31',hex:'#3870CC'},{id:'g32',name:'G32',hex:'#4880D0'},
-        {id:'g33',name:'G33',hex:'#2068C8'},{id:'g34',name:'G34',hex:'#3060B8'},
-        {id:'g35',name:'G35',hex:'#2870D8'},{id:'g36',name:'G36',hex:'#4070C8'},
-        {id:'g37',name:'G37',hex:'#3868C0'},{id:'g38',name:'G38',hex:'#2860D0'},
-        {id:'g39',name:'G39',hex:'#3878C8'},
-      ] },
+  _icecut_old_tiers: [
     { id: 'paribas', name: 'Paraiba', hex: '#1FA89A', codes: 'G27·G28·G29·G76–G80 · Pariba T3/T4',
       subShades: [
         {id:'g27',name:'G27',hex:'#1FA89A'},{id:'g28',name:'G28',hex:'#22B0A0'},
@@ -1480,6 +1680,7 @@ const COLORS_BY_CATEGORY = {
   ],
   polki: [{ id: 'default', name: 'Polki', hex: '#EFE6CF' }],
   evileye: [{ id: 'default', name: 'Evil Eye', hex: '#2A6FDB' }],
+  predrilled: [{ id: 'white', name: 'White', hex: '#F2EFE8' }],
   bracelet: [
     { id: 'silver', name: 'Silver', hex: '#C0C2C4' }, { id: 'lavender', name: 'Lavender', hex: '#9B7BBF' },
     { id: 'wine', name: 'Wine', hex: '#6E1A2A' }, { id: 'royal', name: 'Royal Blue', hex: '#1E3A8A' },
@@ -1559,20 +1760,15 @@ const stripCarats = (size) => STRIP_CARATS_BY_SIZE[size] || 2;
 // Other grades carry a direct INR/line price.
 const MULTISAPPHIRE_SHEETS = {
   'aaa': {
-    'round': [['1.50 mm',2300,null,1.8,null],['1.80 mm',1200,null,2.5,null],['2.00 mm',1200,null,3.1,null],['2.25 mm',1200,null,3.8,null],['2.50 mm',1200,null,4.4,null],['2.75 mm',1350,null,4.9,null],['3.00 mm',2100,null,5.9,null],['3.50 mm',2500,null,10.2,null],['4.00 mm',3350,null,13.2,null],['4.00 mm DC',5000,null,13.2,null],['5.00 mm',6450,null,17.5,null]],
-    'princess': [['1.50 mm',4600,null,2.8,null],['1.80 mm',2300,null,3.7,null],['2.00 mm',2100,null,4.7,null],['2.25 mm',1600,null,5.6,null],['2.50 mm',1900,null,6.7,null],['2.75 mm',2000,null,7.4,null],['3.00 mm',2500,null,8.8,null],['3.50 mm',4600,null,12.2,null],['4.00 mm',8100,null,15.8,null],['5.00 mm',14600,null,22.4,null]],
-    'oval': [['2×3 mm',2300,null,3.4,null],['3×4 mm',1200,null,7.5,null],['3×5 mm',1450,null,7.7,null],['4×5 mm',2100,null,12.6,null],['4×6 mm',2900,null,13.2,null],['5×7 mm',6250,null,19.8,null]],
-    'pear': [['2×3 mm',2300,null,3,null],['3×4 mm',1200,null,6.2,null],['3×5 mm',1450,null,6.3,null],['4×5 mm',2100,null,11.2,null],['4×6 mm',2900,null,11.4,null],['5×7 mm',6250,null,17.8,null]],
-    'octagon-step': [['2×3 mm',2900,null,4.4,null],['3×4 mm',2100,null,8.8,null],['3×5 mm',3350,null,9.8,null],['4×5 mm',5000,null,9.8,null],['4×6 mm',7100,null,18,null],['5×7 mm',11650,null,26.2,null]],
-    'marquise': [['2×4 mm',1700,null,7.5,null],['2.5×5 mm',1900,null,6,null],['3×6 mm',2300,null,6.6,null]],
-    'baguette': [['1.5×3 mm',3100,null,2.7,null],['2×3 mm',1600,null,4.7,null],['2×3.5 mm',1800,null,4.8,null],['2×4 mm',2200,null,5.2,null],['2.5×5 mm',3150,null,7.3,null],['3×5 mm',4600,null,10.8,null],['3×6 mm',6900,null,10.8,null]],
-    'trillion': [['3.00 mm',2300,null,6.5,null],['3.50 mm',3100,null,8.2,null],['4.00 mm',2700,null,11,null],['5.00 mm',6250,null,17.1,null]],
-    'heart': [['3.00 mm',2300,null,6.5,null],['3.50 mm',3100,null,8.2,null],['4.00 mm',2700,null,11,null],['5.00 mm',6250,null,16.1,null]],
-    'hexagon': [['3.00 mm',4200,null,7.7,null],['3.50 mm',5000,null,13.3,null]],
-    'cushion': [['4.00 mm',4600,null,13.6,null],['5.00 mm',6900,null,21,null]],
-    'long-hexa': [['3×5 mm',6450,null,9.8,null]],
-    'tarpozid': [['3×5 mm',8350,null,10.8,null]],
-    'kite': [['3.5×5.5 mm',6450,null,8.3,null]],
+    'round': [['1.50 mm',2530,119,2.32,null],['1.80 mm',1320,98,3.05,null],['2.00 mm',1320,85,3.45,null],['2.25 mm',1320,78,5.1,null],['2.50 mm',1320,72,5.9,null],['2.75 mm',1485,64,6.5,null],['3.00 mm',2310,60,7.74,null]],
+    'princess': [['1.50 mm',5060,105,2.8,null],['1.80 mm',2530,90,3.7,null],['2.00 mm',2310,84,5.16,null],['2.25 mm',1760,76,5.84,null],['2.50 mm',2090,72,7.79,null],['2.75 mm',2200,66,9,null],['3.00 mm',2750,60,11.4,null],['4.00 mm',8910,46,18.8,null]],
+    'oval': [['3×4 mm',1320,44,8.4,null],['3×5 mm',1595,36,8.72,null],['4×5 mm',2310,36,14.35,null],['4×6 mm',3190,30,15.5,null],['5×7 mm',6875,25,24.1,null]],
+    'pear': [['3×4 mm',1320,44,8.4,null],['3×5 mm',1595,36,8.72,null],['4×5 mm',2310,36,14.35,null],['4×6 mm',3190,30,15.5,null],['5×7 mm',6875,25,24.1,null]],
+    'octagon-step': [['3×4 mm',2310,53,15.04,null],['3×5 mm',3685,36,12.75,null],['4×5 mm',5500,36,18.91,null],['4×6 mm',7810,30,19.7,null]],
+    'marquise': [['2×4 mm',1870,46,4.65,null],['2.5×5 mm',2090,36,6.41,null],['3×6 mm',2530,28,8.41,null]],
+    'baguette': [['1.5×3 mm',3410,58,3.66,null],['2×3 mm',1760,58,5.96,null],['2×3.5 mm',1980,50,6.58,null],['2×4 mm',2420,45,6.31,null],['2.5×5 mm',3465,36,8.55,null]],
+    'trillion': [['3.00 mm',2530,60,6.5,null],['3.50 mm',3410,52,8.2,null],['4.00 mm',2970,46,11,null]],
+    'heart': [['3.00 mm',2530,60,6.5,null],['3.50 mm',3410,52,8.2,null],['4.00 mm',2970,46,11,null]],
   },
   'labcreated': {
     'octagon-step': [['5×3 mm',5075,59,null,null],['6×4 mm',4550,44,null,null],['7×5 mm',4550,36,null,null]],
@@ -1600,8 +1796,9 @@ const msSizes = (gradeId, shape) => { const g = MULTISAPPHIRE_SHEETS[gradeId]; r
 const msRow = (gradeId, shape, size) => { const g = MULTISAPPHIRE_SHEETS[gradeId]; return g && g[shape] ? (g[shape].find((r) => r[0] === size) || null) : null; };
 const msRate = (gradeId, shape, size) => { const r = msRow(gradeId, shape, size); return r ? r[1] : null; };
 const msCarats = (gradeId, shape, size) => { const r = msRow(gradeId, shape, size); return r ? r[3] : null; };
+const msPcs = (gradeId, shape, size) => { const r = msRow(gradeId, shape, size); return r ? r[2] : null; };
 const msShapes = (gradeId) => { const g = MULTISAPPHIRE_SHEETS[gradeId]; return g ? Object.keys(g) : []; };
-window.msSizes = msSizes; window.msRow = msRow; window.msRate = msRate; window.msCarats = msCarats; window.msShapes = msShapes;
+window.msSizes = msSizes; window.msRow = msRow; window.msRate = msRate; window.msCarats = msCarats; window.msPcs = msPcs; window.msShapes = msShapes;
 
 // Ourosa: PP sizes with mm equivalents.
 const OUROSA_SIZES = [
@@ -1629,6 +1826,7 @@ const pearlStringPrice = (size) => PEARL_STRING_PRICE_BY_SIZE[size] || 0;
 // By packet (size-varying pcs): everything else.  Hotfix = fixed gross.
 const UNIT_BY_CATEGORY = {
   moissanite:    'ct',
+  labdiamond:    'ct',
   labgrown:      'ct',
   beads:         'ct',
   multisapphire: 'ct',   // synthetic grade overrides to 'strip' at grade level
@@ -1636,6 +1834,7 @@ const UNIT_BY_CATEGORY = {
   laser:       'pkt', alpanite: 'pkt', cabochon: 'pkt', pearls: 'pkt',
   highdensity: 'pkt', corundum: 'pkt', labopal:  'pkt', opaque: 'pkt',
   cz:          'pkt', fancycut: 'pkt', mop:      'pc', navratna: 'pkt',
+  predrilled:  'pkt',
   coral:       'pkt', hotfix:   'pkt', whitecz:  'pkt', whitefancy: 'pkt', clover: 'pkt',
   icecut: 'pkt', ourosa: 'pkt',
   polki: 'pkt', evileye: 'pkt', bracelet: 'pc', hollowmop: 'pkt',
@@ -1648,7 +1847,8 @@ const unitMoq  = (unit) => unit === 'ct' ? 3 : 1;
 const ORIGIN_BY_CATEGORY = {
   moissanite: 'Synthetic', laser: 'Synthetic', cz: 'Zirconia',
   whitecz: 'Zirconia', whitefancy: 'Zirconia', rajkot: 'Zirconia',
-  labgrown: 'Synthetic', multisapphire: 'Synthetic', alpanite: 'Synthetic',
+  predrilled: 'Zirconia',
+  labdiamond: 'Lab Grown', labgrown: 'Synthetic', multisapphire: 'Synthetic', alpanite: 'Synthetic',
   corundum: 'Synthetic', highdensity: 'Zirconia', fancycut: 'Synthetic',
   labopal: 'Synthetic', hotfix: 'Synthetic', coral: 'Synthetic',
   mop: 'Natural / Synthetic', pearls: 'Natural / Cultured',
@@ -2636,40 +2836,40 @@ window.hdHasWeight = hdHasWeight;
 const CORUNDUM_SHEETS = {
   'aaa|ruby5': {
     round: [
-      ['0.80 mm',1,0.98],['0.90 mm',1,0.84],['1.00 mm',1,0.84],['1.10 mm',1,0.84],['1.20 mm',1,0.98],
-      ['1.30 mm',1,1.12],['1.40 mm',1,1.26],['1.50 mm',1,1.4],['1.60 mm',1,1.6],['1.70 mm',1,1.74],
-      ['1.80 mm',1,1.9],['1.90 mm',1,2.24],['2.00 mm',1,2.24],['2.10 mm',1,3.22],['2.20 mm',1,3.92],
-      ['2.30 mm',1,4.2],['2.40 mm',1,4.76],['2.50 mm',1,4.9],['2.60 mm',1,5.88],['2.70 mm',1,6.44],
-      ['2.80 mm',1,7.56],['2.90 mm',1,8.12],['3.00 mm',1,8.12],['3.25 mm',1,9.8],['3.50 mm',1,11.2],
-      ['3.75 mm',1,12.04],['4.00 mm',1,13.44],['4.25 mm',1,15.4],['4.50 mm',1,16.24],['4.75 mm',1,21.0],
-      ['5.00 mm',1,23.24],['5.25 mm',1,28.0],['5.50 mm',1,30.8],['5.75 mm',1,32.2],['6.00 mm',1,33.6],
-      ['6.50 mm',1,43.4],['7.00 mm',1,50.4],['7.50 mm',1,58.8],['8.00 mm',1,70.0],
+      ['0.80 mm',1000,0.98],['0.90 mm',1000,0.84],['1.00 mm',1000,0.84],['1.10 mm',1000,0.84],['1.20 mm',1000,0.98],
+      ['1.30 mm',1000,1.12],['1.40 mm',1000,1.26],['1.50 mm',1000,1.4],['1.60 mm',1000,1.6],['1.70 mm',1000,1.74],
+      ['1.80 mm',1000,1.9],['1.90 mm',1000,2.24],['2.00 mm',1000,2.24],['2.10 mm',500,3.22],['2.20 mm',500,3.92],
+      ['2.30 mm',500,4.2],['2.40 mm',500,4.76],['2.50 mm',500,4.9],['2.60 mm',500,5.88],['2.70 mm',500,6.44],
+      ['2.80 mm',500,7.56],['2.90 mm',500,8.12],['3.00 mm',500,8.12],['3.25 mm',200,9.8],['3.50 mm',200,11.2],
+      ['3.75 mm',200,12.04],['4.00 mm',200,13.44],['4.25 mm',200,15.4],['4.50 mm',200,16.24],['4.75 mm',200,21.0],
+      ['5.00 mm',100,23.24],['5.25 mm',100,28.0],['5.50 mm',100,30.8],['5.75 mm',100,32.2],['6.00 mm',100,33.6],
+      ['6.50 mm',100,43.4],['7.00 mm',100,50.4],['7.50 mm',100,58.8],['8.00 mm',50,70.0],
     ],
     oval: [
-      ['3×2 mm',1,13.48],['3×2.5 mm',1,13.57],['4×3 mm',1,13.48],['4.5×3.5 mm',1,24.42],['5×3 mm',1,16.07],
-      ['5×4 mm',1,24.42],['6×4 mm',1,24.42],['7×5 mm',1,34.27],['8×5 mm',1,48.44],['8×6 mm',1,48.44],
-      ['9×7 mm',1,52.5],['10×8 mm',1,58.8],
+      ['3×2 mm',500,13.48],['3×2.5 mm',500,13.57],['4×3 mm',500,13.48],['4.5×3.5 mm',500,24.42],['5×3 mm',200,16.07],
+      ['5×4 mm',200,24.42],['6×4 mm',200,24.42],['7×5 mm',100,34.27],['8×5 mm',100,48.44],['8×6 mm',100,48.44],
+      ['9×7 mm',50,52.5],['10×8 mm',50,58.8],
     ],
     pear: [
-      ['3×2 mm',1,13.48],['3×2.5 mm',1,13.57],['4×3 mm',1,13.48],['4.5×3.5 mm',1,24.42],['5×3 mm',1,16.07],
-      ['5×4 mm',1,24.42],['6×4 mm',1,24.42],['7×5 mm',1,34.27],['8×5 mm',1,48.44],['8×6 mm',1,48.44],
-      ['9×7 mm',1,52.5],['10×8 mm',1,58.8],
+      ['3×2 mm',500,13.48],['3×2.5 mm',500,13.57],['4×3 mm',500,13.48],['4.5×3.5 mm',500,24.42],['5×3 mm',200,16.07],
+      ['5×4 mm',200,24.42],['6×4 mm',200,24.42],['7×5 mm',100,34.27],['8×5 mm',100,48.44],['8×6 mm',100,48.44],
+      ['9×7 mm',50,52.5],['10×8 mm',50,58.8],
     ],
     marquise: [
-      ['3×1.5 mm',1,8.67],['4×2 mm',1,9.81],['5×2.5 mm',1,13.92],['6×3 mm',1,18.77],['7×3.5 mm',1,21.84],
-      ['8×4 mm',1,26.22],['9×4.5 mm',1,52.96],
+      ['3×1.5 mm',500,8.67],['4×2 mm',500,9.81],['5×2.5 mm',200,13.92],['6×3 mm',200,18.77],['7×3.5 mm',200,21.84],
+      ['8×4 mm',100,26.22],['9×4.5 mm',100,52.96],
     ],
     princess: [
-      ['1.5 mm',1,8.39],['1.75 mm',1,7.0],['2 mm',1,6.93],['2.25 mm',1,7.5],['2.5 mm',1,9.24],
-      ['2.75 mm',1,9.45],['3 mm',1,10.12],['3.25 mm',1,17.51],['3.5 mm',1,18.76],['4 mm',1,19.33],
-      ['5 mm',1,34.31],['6 mm',1,41.31],['9 mm',1,162.4],
+      ['1.5 mm',1000,8.39],['1.75 mm',1000,7.0],['2 mm',1000,6.93],['2.25 mm',500,7.5],['2.5 mm',500,9.24],
+      ['2.75 mm',500,9.45],['3 mm',500,10.12],['3.25 mm',200,17.51],['3.5 mm',200,18.76],['4 mm',200,19.33],
+      ['5 mm',100,34.31],['6 mm',100,41.31],['9 mm',50,162.4],
     ],
     'octagon-princess': [
-      ['5×3 mm',1,10.12],['6×4 mm',1,20.17],['7×5 mm',1,33.26],['8×6 mm',1,53.37],['10×8 mm',1,131.6],
-      ['11×9 mm',1,189.0],
+      ['5×3 mm',200,10.12],['6×4 mm',200,20.17],['7×5 mm',100,33.26],['8×6 mm',100,53.37],['10×8 mm',50,131.6],
+      ['11×9 mm',25,189.0],
     ],
     heart: [
-      ['3 mm',1,10.12],['4 mm',1,21.01],['5 mm',1,27.78],
+      ['3 mm',200,10.12],['4 mm',200,21.01],['5 mm',100,27.78],
     ],
   },
   'aaa|blue34': {
@@ -2686,69 +2886,69 @@ const CORUNDUM_SHEETS = {
     'octagon-princess': [['4×3 mm',100,72],['5×3 mm',100,56],['6×4 mm',50,80],['7×5 mm',50,104],['8×6 mm',50,154],['9×7 mm',25,200],['10×8 mm',25,270],['11×9 mm',15,300],['12×10 mm',15,400]],
   },
   'aa|ruby8': {
-    'baguette': [['1.1×0.8 mm',1,5.94],['1.2×0.8 mm',1,5.94],['1.3×0.8 mm',1,5.94],['1.4×0.8 mm',1,5.94],['1.5×0.8 mm',1,5.94],['1.5×1 mm',1,5.06],['1.6×0.8 mm',1,5.94],['1.6×1 mm',1,5.06],['1.7×0.8 mm',1,5.94],['1.7×1 mm',1,5.06],['1.8×0.8 mm',1,5.94],['1.8×1 mm',1,5.06],['1.8×1.5 mm',1,5.06],['1.9×0.8 mm',1,5.94],['1.9×1 mm',1,5.06],['2×0.8 mm',1,5.94],['2×1 mm',1,4.9],['2×1.5 mm',1,5.06],['2.1×1.2 mm',1,6.42],['2.2×1.2 mm',1,6.42],['2.2×1.25 mm',1,4.84],['2.25×1.25 mm',1,5.81],['2.3×1.2 mm',1,6.42],['2.4×1.2 mm',1,6.42],['2.5×1.2 mm',1,6.42],['2.5×1.25 mm',1,5.06],['2.5×1.5 mm',1,5.61],['2.6×1.5 mm',1,5.61],['2.7×1.5 mm',1,5.61],['2.75×1.5 mm',1,5.81],['2.8×1.5 mm',1,5.61],['2.9×1.5 mm',1,5.61],['3×1 mm',1,6.42],['3×1.5 mm',1,5.61],['3×2 mm',1,7.27],['3.25×1.5 mm',1,8.36],['3.25×2 mm',1,9.9],['3.5×1.5 mm',1,7.27],['3.5×2 mm',1,8.36],['3.5×2.5 mm',1,12.1],['3.75×1.5 mm',1,8.36],['4×1.5 mm',1,8.36],['4×2 mm',1,7.27],['4×2.5 mm',1,13.2],['4×3 mm',1,21.39],['4.5×2 mm',1,9.9],['4.5×2.5 mm',1,12.77],['5×2.5 mm',1,13.2],['5×3 mm',1,14.3],['6×3 mm',1,22.8],['8×4 mm',1,22.8]],
-    'princess': [['1.5 mm',1,4.84],['1.75 mm',1,5.06],['2 mm',1,4.16],['2.25 mm',1,5.82],['2.5 mm',1,8.14],['2.75 mm',1,8.36],['3 mm',1,8.36],['3.25 mm',1,11.43],['3.5 mm',1,16.21],['4 mm',1,19.36],['4.5 mm',1,29.39],['5 mm',1,32.41],['5.5 mm',1,39.89],['6 mm',1,52.92],['7 mm',1,74.8],['8 mm',1,85.8],['9 mm',1,135.67]],
-    'octagon-step': [['3×2 mm',1,9.9],['4×2 mm',1,11],['4×3 mm',1,20.78],['5×3 mm',1,24],['5×4 mm',1,38.88],['6×4 mm',1,32.27],['7×5 mm',1,51.33],['8×6 mm',1,69.67],['9×7 mm',1,110],['10×8 mm',1,143],['11×9 mm',1,209],['12×10 mm',1,201.67],['16×12 mm',1,385],['12×8 mm',1,162.56]],
-    'round': [['0.70 mm',1,1.01],['0.80 mm',1,0.72],['0.90 mm',1,0.56],['1.00 mm',1,0.42],['1.10 mm',1,0.48],['1.20 mm',1,0.55],['1.30 mm',1,0.66],['1.40 mm',1,0.76],['1.50 mm',1,0.84],['1.60 mm',1,1],['1.70 mm',1,1.12],['1.80 mm',1,1.38],['1.90 mm',1,1.54],['2.00 mm',1,1.68],['2.10 mm',1,2.1],['2.20 mm',1,2.92],['2.30 mm',1,3],['2.40 mm',1,3.31],['2.50 mm',1,3.29],['2.60 mm',1,3.96],['2.70 mm',1,4.7],['2.80 mm',1,5.33],['2.90 mm',1,5.51],['3.00 mm',1,5.8],['3.10 mm',1,6.91],['3.25 mm',1,8.28],['3.50 mm',1,10.36],['3.75 mm',1,12.42],['4.00 mm',1,15.53],['4.25 mm',1,17.5],['4.50 mm',1,21.42],['4.75 mm',1,25.34],['5.00 mm',1,28.87],['5.25 mm',1,31.5],['5.50 mm',1,36.7],['5.75 mm',1,42],['6.00 mm',1,45.95],['6.25 mm',1,45.95],['6.50 mm',1,52.97],['6.75 mm',1,48.68],['7.00 mm',1,52.47],['7.50 mm',1,74.8],['8.00 mm',1,82.5],['9.00 mm',1,126.5],['10.00 mm',1,198]],
-    'heart': [['3 mm',1,10.2],['3.5 mm',1,17.04],['4 mm',1,17.04],['5 mm',1,26.4],['6 mm',1,41.56],['7 mm',1,56.22],['8 mm',1,88],['10 mm',1,143.73]],
-    'marquise': [['3×1.5 mm',1,6.34],['3×2 mm',1,7.04],['4×2 mm',1,5.82],['4.5×2.5 mm',1,15.89],['5×2.5 mm',1,9.97],['6×3 mm',1,18.36],['7×3.5 mm',1,25.97],['8×4 mm',1,33.24],['9×4.5 mm',1,72.6],['10×5 mm',1,66],['12×6 mm',1,117.33],['14×7 mm',1,156.44]],
-    'cushion': [['3 mm',1,16.5],['3.5 mm',1,22],['4 mm',1,21.6],['5 mm',1,30.8],['6 mm',1,46.2],['7 mm',1,70.4],['8 mm',1,92.4],['9 mm',1,165],['10 mm',1,209]],
-    'oval': [['2.5×1.5 mm',1,6.6],['3×2 mm',1,7.06],['3×2.5 mm',1,7.9],['3.5×2.5 mm',1,13.2],['4×2.5 mm',1,15.33],['4×3 mm',1,10.56],['4.5×2.5 mm',1,15.4],['5×3 mm',1,13.2],['5×4 mm',1,25.3],['6×4 mm',1,24.84],['7×5 mm',1,40.27],['8×6 mm',1,47.67],['9×5 mm',1,116.11],['9×6 mm',1,72.11],['9×7 mm',1,75.78],['10×8 mm',1,107.07],['11×6 mm',1,174.78],['11×7 mm',1,144.22],['11×9 mm',1,135.67],['12×10 mm',1,256.67],['12×5 mm',1,174.78],['12×6 mm',1,174.78],['12×8 mm',1,132],['14×10 mm',1,319],['14×9 mm',1,268.89]],
-    'pear': [['2.5×1.5 mm',1,6.6],['3×2 mm',1,7.06],['3×2.5 mm',1,7.9],['3.5×2.5 mm',1,13.2],['4×2.5 mm',1,15.33],['4×3 mm',1,10.56],['4.5×2.5 mm',1,15.4],['5×3 mm',1,13.2],['5×4 mm',1,25.3],['6×4 mm',1,24.84],['7×5 mm',1,40.27],['8×6 mm',1,47.67],['9×5 mm',1,116.11],['9×6 mm',1,72.11],['9×7 mm',1,75.78],['10×8 mm',1,107.07],['11×6 mm',1,174.78],['11×7 mm',1,144.22],['11×9 mm',1,135.67],['12×10 mm',1,256.67],['12×5 mm',1,174.78],['12×6 mm',1,174.78],['12×8 mm',1,132],['14×10 mm',1,319],['14×9 mm',1,268.89]],
-    'star': [['3 mm',1,11],['4 mm',1,17.6],['5 mm',1,25.52],['6 mm',1,42.24],['7 mm',1,92.4],['8 mm',1,121]],
-    'octagon-princess': [['8×6 mm',1,83.11]],
-    'triangle': [['3 mm',1,12.47],['4 mm',1,20.37],['5 mm',1,31.17],['6 mm',1,43.63],['7 mm',1,56.1],['8 mm',1,121],['9 mm',1,156.32],['10 mm',1,229.9]],
-    'trillion': [['3 mm',1,13.2],['4 mm',1,32.08],['5 mm',1,47.06],['6 mm',1,66.31],['7 mm',1,96.25],['8 mm',1,117.64],['9 mm',1,149.72],['10 mm',1,198.92]],
-    'asscher': [['3 mm',1,23.1],['4 mm',1,19.14],['5 mm',1,33],['6 mm',1,44],['7 mm',1,83.11],['8 mm',1,99],['9 mm',1,189.44]],
+    'baguette': [['1.1×0.8 mm',1000,5.94],['1.2×0.8 mm',1000,5.94],['1.3×0.8 mm',1000,5.94],['1.4×0.8 mm',1000,5.94],['1.5×0.8 mm',1000,5.94],['1.5×1 mm',1000,5.06],['1.6×0.8 mm',1000,5.94],['1.6×1 mm',1000,5.06],['1.7×0.8 mm',1000,5.94],['1.7×1 mm',1000,5.06],['1.8×0.8 mm',1000,5.94],['1.8×1 mm',1000,5.06],['1.8×1.5 mm',1000,5.06],['1.9×0.8 mm',1000,5.94],['1.9×1 mm',1000,5.06],['2×0.8 mm',1000,5.94],['2×1 mm',1000,4.9],['2×1.5 mm',1000,5.06],['2.1×1.2 mm',1000,6.42],['2.2×1.2 mm',1000,6.42],['2.2×1.25 mm',1000,4.84],['2.25×1.25 mm',1000,5.81],['2.3×1.2 mm',1000,6.42],['2.4×1.2 mm',1000,6.42],['2.5×1.2 mm',1000,6.42],['2.5×1.25 mm',1000,5.06],['2.5×1.5 mm',1000,5.61],['2.6×1.5 mm',1000,5.61],['2.7×1.5 mm',1000,5.61],['2.75×1.5 mm',1000,5.81],['2.8×1.5 mm',1000,5.61],['2.9×1.5 mm',1000,5.61],['3×1 mm',1000,6.42],['3×1.5 mm',1000,5.61],['3×2 mm',1000,7.27],['3.25×1.5 mm',500,8.36],['3.25×2 mm',500,9.9],['3.5×1.5 mm',500,7.27],['3.5×2 mm',500,8.36],['3.5×2.5 mm',500,12.1],['3.75×1.5 mm',500,8.36],['4×1.5 mm',500,8.36],['4×2 mm',500,7.27],['4×2.5 mm',500,13.2],['4×3 mm',500,21.39],['4.5×2 mm',500,9.9],['4.5×2.5 mm',500,12.77],['5×2.5 mm',200,13.2],['5×3 mm',200,14.3],['6×3 mm',200,22.8],['8×4 mm',200,22.8]],
+    'princess': [['1.5 mm',1000,4.84],['1.75 mm',1000,5.06],['2 mm',1000,4.16],['2.25 mm',500,5.82],['2.5 mm',500,8.14],['2.75 mm',500,8.36],['3 mm',500,8.36],['3.25 mm',200,11.43],['3.5 mm',200,16.21],['4 mm',200,19.36],['4.5 mm',200,29.39],['5 mm',100,32.41],['5.5 mm',100,39.89],['6 mm',100,52.92],['7 mm',100,74.8],['8 mm',50,85.8],['9 mm',50,135.67]],
+    'octagon-step': [['3×2 mm',500,9.9],['4×2 mm',500,11],['4×3 mm',500,20.78],['5×3 mm',200,24],['5×4 mm',200,38.88],['6×4 mm',100,32.27],['7×5 mm',100,51.33],['8×6 mm',100,69.67],['9×7 mm',50,110],['10×8 mm',50,143],['11×9 mm',50,209],['12×10 mm',25,201.67],['16×12 mm',25,385],['12×8 mm',25,162.56]],
+    'round': [['0.70 mm',1000,1.01],['0.80 mm',1000,0.72],['0.90 mm',1000,0.56],['1.00 mm',1000,0.42],['1.10 mm',1000,0.48],['1.20 mm',1000,0.55],['1.30 mm',1000,0.66],['1.40 mm',1000,0.76],['1.50 mm',1000,0.84],['1.60 mm',1000,1],['1.70 mm',1000,1.12],['1.80 mm',1000,1.38],['1.90 mm',1000,1.54],['2.00 mm',1000,1.68],['2.10 mm',500,2.1],['2.20 mm',500,2.92],['2.30 mm',500,3],['2.40 mm',500,3.31],['2.50 mm',500,3.29],['2.60 mm',500,3.96],['2.70 mm',500,4.7],['2.80 mm',500,5.33],['2.90 mm',500,5.51],['3.00 mm',500,5.8],['3.10 mm',200,6.91],['3.25 mm',200,8.28],['3.50 mm',200,10.36],['3.75 mm',200,12.42],['4.00 mm',200,15.53],['4.25 mm',200,17.5],['4.50 mm',200,21.42],['4.75 mm',200,25.34],['5.00 mm',100,28.87],['5.25 mm',100,31.5],['5.50 mm',100,36.7],['5.75 mm',100,42],['6.00 mm',100,45.95],['6.25 mm',100,45.95],['6.50 mm',100,52.97],['6.75 mm',100,48.68],['7.00 mm',100,52.47],['7.50 mm',100,74.8],['8.00 mm',50,82.5],['9.00 mm',50,126.5],['10.00 mm',50,198]],
+    'heart': [['3 mm',200,10.2],['3.5 mm',200,17.04],['4 mm',200,17.04],['5 mm',100,26.4],['6 mm',100,41.56],['7 mm',100,56.22],['8 mm',50,88],['10 mm',25,143.73]],
+    'marquise': [['3×1.5 mm',500,6.34],['3×2 mm',500,7.04],['4×2 mm',500,5.82],['4.5×2.5 mm',500,15.89],['5×2.5 mm',200,9.97],['6×3 mm',200,18.36],['7×3.5 mm',200,25.97],['8×4 mm',100,33.24],['9×4.5 mm',100,72.6],['10×5 mm',50,66],['12×6 mm',25,117.33],['14×7 mm',25,156.44]],
+    'cushion': [['3 mm',200,16.5],['3.5 mm',200,22],['4 mm',200,21.6],['5 mm',100,30.8],['6 mm',100,46.2],['7 mm',50,70.4],['8 mm',50,92.4],['9 mm',50,165],['10 mm',25,209]],
+    'oval': [['2.5×1.5 mm',500,6.6],['3×2 mm',500,7.06],['3×2.5 mm',500,7.9],['3.5×2.5 mm',500,13.2],['4×2.5 mm',500,15.33],['4×3 mm',500,10.56],['4.5×2.5 mm',500,15.4],['5×3 mm',200,13.2],['5×4 mm',200,25.3],['6×4 mm',200,24.84],['7×5 mm',100,40.27],['8×6 mm',100,47.67],['9×5 mm',50,116.11],['9×6 mm',50,72.11],['9×7 mm',50,75.78],['10×8 mm',50,107.07],['11×6 mm',50,174.78],['11×7 mm',50,144.22],['11×9 mm',50,135.67],['12×10 mm',25,256.67],['12×5 mm',25,174.78],['12×6 mm',25,174.78],['12×8 mm',25,132],['14×10 mm',25,319],['14×9 mm',25,268.89]],
+    'pear': [['2.5×1.5 mm',500,6.6],['3×2 mm',500,7.06],['3×2.5 mm',500,7.9],['3.5×2.5 mm',500,13.2],['4×2.5 mm',500,15.33],['4×3 mm',500,10.56],['4.5×2.5 mm',500,15.4],['5×3 mm',200,13.2],['5×4 mm',200,25.3],['6×4 mm',200,24.84],['7×5 mm',100,40.27],['8×6 mm',100,47.67],['9×5 mm',50,116.11],['9×6 mm',50,72.11],['9×7 mm',50,75.78],['10×8 mm',50,107.07],['11×6 mm',50,174.78],['11×7 mm',50,144.22],['11×9 mm',50,135.67],['12×10 mm',25,256.67],['12×5 mm',25,174.78],['12×6 mm',25,174.78],['12×8 mm',25,132],['14×10 mm',25,319],['14×9 mm',25,268.89]],
+    'star': [['3 mm',200,11],['4 mm',200,17.6],['5 mm',100,25.52],['6 mm',100,42.24],['7 mm',50,92.4],['8 mm',50,121]],
+    'octagon-princess': [['8×6 mm',100,83.11]],
+    'triangle': [['3 mm',500,12.47],['4 mm',200,20.37],['5 mm',100,31.17],['6 mm',100,43.63],['7 mm',50,56.1],['8 mm',50,121],['9 mm',50,156.32],['10 mm',25,229.9]],
+    'trillion': [['3 mm',200,13.2],['4 mm',200,32.08],['5 mm',100,47.06],['6 mm',100,66.31],['7 mm',50,96.25],['8 mm',50,117.64],['9 mm',50,149.72],['10 mm',25,198.92]],
+    'asscher': [['3 mm',200,23.1],['4 mm',200,19.14],['5 mm',100,33],['6 mm',100,44],['7 mm',50,83.11],['8 mm',50,99],['9 mm',50,189.44]],
   },
   'aa|ruby5': {
-    'round': [['0.70 mm',1,1.05],['0.80 mm',1,0.2],['0.90 mm',1,0.2],['1.00 mm',1,0.25],['1.10 mm',1,0.25],['1.20 mm',1,0.31],['1.30 mm',1,0.31],['1.40 mm',1,0.35],['1.50 mm',1,0.4],['1.60 mm',1,0.42],['1.70 mm',1,0.52],['1.80 mm',1,0.63],['1.90 mm',1,0.67],['2.00 mm',1,0.76],['2.10 mm',1,0.83],['2.20 mm',1,1.11],['2.25 mm',1,1.08],['2.30 mm',1,1.21],['2.40 mm',1,1.39],['2.50 mm',1,1.38],['2.60 mm',1,1.71],['2.70 mm',1,1.69],['2.75 mm',1,1.79],['2.80 mm',1,1.98],['2.90 mm',1,1.87],['3.00 mm',1,2.16],['3.10 mm',1,2.34],['3.20 mm',1,2.45],['3.25 mm',1,2.75],['3.30 mm',1,2.86],['3.40 mm',1,4.19],['3.50 mm',1,3.19],['3.60 mm',1,3.48],['3.70 mm',1,3.96],['3.75 mm',1,3.88],['3.80 mm',1,4.33],['3.90 mm',1,4.33],['4.00 mm',1,3.97],['4.25 mm',1,5.3],['4.50 mm',1,6.12],['4.75 mm',1,7.7],['5.00 mm',1,8.46],['5.25 mm',1,10.12],['5.50 mm',1,12.85],['5.75 mm',1,12.85],['6.00 mm',1,13.46],['6.25 mm',1,17.16],['6.50 mm',1,19.36],['6.75 mm',1,26.84],['7.00 mm',1,21.78],['7.25 mm',1,39.6],['7.50 mm',1,31.16],['7.75 mm',1,46.2],['8.00 mm',1,37.4],['8.25 mm',1,56.1],['8.50 mm',1,45.71],['8.75 mm',1,61.6],['9.00 mm',1,51.95],['9.50 mm',1,72.72],['10.00 mm',1,66],['10.50 mm',1,80.66],['11.00 mm',1,95.34],['11.50 mm',1,99.74],['12.00 mm',1,99.74],['13.00 mm',1,193.11],['14.00 mm',1,231],['15.00 mm',1,196.78],['16.00 mm',1,308],['18.00 mm',1,374]],
-    'marquise': [['3×2 mm',1,2.7],['3×1.5 mm',1,2],['3.5×2 mm',1,4.66],['4×2 mm',1,2],['4.5×2.5 mm',1,3.67],['5×2.5 mm',1,3.08],['6×3 mm',1,4.62],['7×3.5 mm',1,8.36],['8×4 mm',1,12.1],['9×4.5 mm',1,26.4],['10×5 mm',1,26.4],['12×6 mm',1,57.2],['14×7 mm',1,72.6]],
-    'baguette': [['1.1×0.8 mm',1,2.15],['1.2×0.8 mm',1,1.66],['1.3×0.8 mm',1,1.66],['1.4×0.8 mm',1,1.66],['1.5×0.8 mm',1,1.66],['1.6×0.8 mm',1,1.66],['1.7×0.8 mm',1,1.66],['1.8×0.8 mm',1,1.66],['1.9×0.8 mm',1,2.33],['2×0.8 mm',1,2.33],['1.5×1 mm',1,2.33],['2×1 mm',1,2.33],['2.5×1 mm',1,2.33],['1.5×1.25 mm',1,2.33],['2×1.25 mm',1,2.33],['2.1×1.25 mm',1,2.33],['2.25×1.25 mm',1,2.33],['2.3×1.25 mm',1,2.33],['2.4×1.25 mm',1,2.33],['2.5×1.25 mm',1,2.33],['2.6×1.25 mm',1,2.33],['2.7×1.25 mm',1,2.33],['2.8×1.25 mm',1,2.33],['2.9×1.25 mm',1,2.33],['2×1.5 mm',1,2.33],['2.1×1.5 mm',1,2.33],['2.25×1.5 mm',1,2.33],['2.3×1.5 mm',1,2.33],['2.4×1.5 mm',1,2.33],['2.5×1.5 mm',1,2.33],['2.6×1.5 mm',1,2.33],['2.75×1.5 mm',1,2.33],['2.8×1.5 mm',1,2.33],['2.9×1.5 mm',1,2.33],['3×1.5 mm',1,2.33],['3.25×1.5 mm',1,2.09],['3.5×1.5 mm',1,2.33],['3.5×1.75 mm',1,2.46],['3×2 mm',1,2.33],['3.5×2 mm',1,2.33],['3.75×2 mm',1,2.33],['4×2 mm',1,1.93],['3×2.5 mm',1,2.76],['4×2.5 mm',1,3.96],['4.5×2.5 mm',1,5.8],['5×2.5 mm',1,5.8],['4×3 mm',1,5.8],['4.5×3 mm',1,5.8],['5×3 mm',1,9.46],['6×3 mm',1,13.2],['4×3.5 mm',1,5.8],['6×4 mm',1,16.5],['7×5 mm',1,28.6],['8×4 mm',1,55],['9×7 mm',1,61.6]],
-    'oval': [['2×1.5 mm',1,5.5],['2.5×1.5 mm',1,5.5],['3×2 mm',1,2],['3×2.5 mm',1,2.64],['3.5×2.5 mm',1,2.83],['4×2 mm',1,5.5],['4×3 mm',1,2.42],['4.5×3.5 mm',1,4.18],['5×3 mm',1,3.3],['5×4 mm',1,6.6],['5.5×4.5 mm',1,6.6],['6×4 mm',1,6.94],['7×5 mm',1,11.66],['8×5 mm',1,19.55],['8×6 mm',1,17.6],['9×6 mm',1,37.4],['9×7 mm',1,25.3],['10×7 mm',1,55],['10×8 mm',1,52.8],['11×8 mm',1,77],['11×9 mm',1,77],['12×8 mm',1,90.2],['12×9 mm',1,142.35],['12×10 mm',1,94.6],['16×12 mm',1,165],['14×10 mm',1,110],['14×12 mm',1,171.6],['15×11 mm',1,193.11],['18×13 mm',1,232.22]],
-    'pear': [['2×1.5 mm',1,5.5],['2.5×1.5 mm',1,5.5],['3×2 mm',1,2],['3×2.5 mm',1,2.64],['3.5×2.5 mm',1,2.83],['4×2 mm',1,5.5],['4×3 mm',1,2.42],['4.5×3.5 mm',1,4.18],['5×3 mm',1,3.3],['5×4 mm',1,6.6],['5.5×4.5 mm',1,6.6],['6×4 mm',1,6.94],['7×5 mm',1,11.66],['8×5 mm',1,19.55],['8×6 mm',1,17.6],['9×6 mm',1,37.4],['9×7 mm',1,25.3],['10×7 mm',1,55],['10×8 mm',1,52.8],['11×8 mm',1,77],['11×9 mm',1,77],['12×8 mm',1,90.2],['12×9 mm',1,142.35],['12×10 mm',1,94.6],['16×12 mm',1,165],['14×10 mm',1,110],['14×12 mm',1,171.6],['15×11 mm',1,193.11],['18×13 mm',1,232.22]],
-    'octagon-princess': [['3×2 mm',1,5.5],['4×2 mm',1,6.16],['4×3 mm',1,8.8],['5×4 mm',1,13.2],['5×3 mm',1,13.2],['6×4 mm',1,17.6],['7×5 mm',1,33],['8×6 mm',1,28.11],['9×7 mm',1,55],['10×8 mm',1,68.2],['11×9 mm',1,88],['12×10 mm',1,110],['14×10 mm',1,127.6],['15×10 mm',1,141.29],['16×12 mm',1,127.6]],
-    'princess': [['1.5 mm',1,2],['1.75 mm',1,2],['2 mm',1,2],['2.25 mm',1,2],['2.5 mm',1,2.2],['2.75 mm',1,2.2],['3 mm',1,2.42],['3.25 mm',1,4.4],['3.5 mm',1,4.84],['3.75 mm',1,5.94],['4 mm',1,5.06],['4.5 mm',1,9.46],['4.75 mm',1,9.96],['5 mm',1,11],['5.5 mm',1,20.51],['6 mm',1,19.36],['6.5 mm',1,35.2],['7 mm',1,39.6],['7.5 mm',1,47.79],['8 mm',1,48.4],['8.5 mm',1,60.5],['9 mm',1,49.87],['10 mm',1,72.72],['11 mm',1,103.89],['12 mm',1,132],['13 mm',1,275],['14 mm',1,297]],
-    'heart': [['2.5 mm',1,7.21],['3 mm',1,4.08],['3.5 mm',1,9.46],['4 mm',1,6.38],['5 mm',1,11.88],['6 mm',1,18.7],['6.5 mm',1,34.94],['7 mm',1,33],['7.5 mm',1,57.2],['8 mm',1,48.4],['9 mm',1,70.4],['10 mm',1,77],['11 mm',1,127.6],['12 mm',1,149.6],['13 mm',1,198],['14 mm',1,253],['15 mm',1,297]],
-    'triangle': [['3 mm',1,8.8],['3.5 mm',1,7.7],['4 mm',1,8.8],['5 mm',1,16.62],['6 mm',1,29.34],['7 mm',1,37.89],['8 mm',1,66],['9 mm',1,149.11],['10 mm',1,165]],
-    'star': [['3 mm',1,8.67],['4 mm',1,12.1],['5 mm',1,18.16],['6 mm',1,28.6],['7 mm',1,46.38],['8 mm',1,38.5],['9 mm',1,72.87],['10 mm',1,77.14]],
-    'asscher': [['3 mm',1,11],['4 mm',1,12.1],['5 mm',1,20.9],['6 mm',1,35.2],['7 mm',1,70.4],['8 mm',1,92.4],['9 mm',1,127.11],['10 mm',1,165]],
-    'cushion': [['2 mm',1,5.5],['2.5 mm',1,6.16],['3 mm',1,9.72],['4 mm',1,13.59],['5 mm',1,18.7],['6 mm',1,28.6],['7 mm',1,39.6],['8 mm',1,53.78],['9 mm',1,61.11],['10 mm',1,88],['11 mm',1,145.44],['12 mm',1,198],['13 mm',1,198],['15 mm',1,286]],
-    'octagon-step': [['3×2 mm',1,5.5],['4×2 mm',1,5.5],['4×3 mm',1,8.8],['5×3 mm',1,10.56],['5×4 mm',1,14.3],['6×4 mm',1,17.6],['7×5 mm',1,28.6],['8×6 mm',1,39.6],['9×7 mm',1,62.34],['10×8 mm',1,83.6],['11×9 mm',1,149.6],['12×10 mm',1,187],['12×9 mm',1,211.45],['14×10 mm',1,264]],
+    'round': [['0.70 mm',1000,1.05],['0.80 mm',1000,0.2],['0.90 mm',1000,0.2],['1.00 mm',1000,0.25],['1.10 mm',1000,0.25],['1.20 mm',1000,0.31],['1.30 mm',1000,0.31],['1.40 mm',1000,0.35],['1.50 mm',1000,0.4],['1.60 mm',1000,0.42],['1.70 mm',1000,0.52],['1.80 mm',1000,0.63],['1.90 mm',1000,0.67],['2.00 mm',1000,0.76],['2.10 mm',500,0.83],['2.20 mm',500,1.11],['2.25 mm',500,1.08],['2.30 mm',500,1.21],['2.40 mm',500,1.39],['2.50 mm',500,1.38],['2.60 mm',500,1.71],['2.70 mm',500,1.69],['2.75 mm',500,1.79],['2.80 mm',500,1.98],['2.90 mm',500,1.87],['3.00 mm',500,2.16],['3.10 mm',200,2.34],['3.20 mm',200,2.45],['3.25 mm',200,2.75],['3.30 mm',200,2.86],['3.40 mm',200,4.19],['3.50 mm',200,3.19],['3.60 mm',200,3.48],['3.70 mm',200,3.96],['3.75 mm',200,3.88],['3.80 mm',200,4.33],['3.90 mm',200,4.33],['4.00 mm',200,3.97],['4.25 mm',200,5.3],['4.50 mm',200,6.12],['4.75 mm',200,7.7],['5.00 mm',100,8.46],['5.25 mm',100,10.12],['5.50 mm',100,12.85],['5.75 mm',100,12.85],['6.00 mm',100,13.46],['6.25 mm',100,17.16],['6.50 mm',100,19.36],['6.75 mm',100,26.84],['7.00 mm',100,21.78],['7.25 mm',100,39.6],['7.50 mm',100,31.16],['7.75 mm',50,46.2],['8.00 mm',50,37.4],['8.25 mm',50,56.1],['8.50 mm',50,45.71],['8.75 mm',50,61.6],['9.00 mm',50,51.95],['9.50 mm',50,72.72],['10.00 mm',50,66],['10.50 mm',25,80.66],['11.00 mm',25,95.34],['11.50 mm',25,99.74],['12.00 mm',25,99.74],['13.00 mm',25,193.11],['14.00 mm',25,231],['15.00 mm',25,196.78],['16.00 mm',15,308],['18.00 mm',15,374]],
+    'marquise': [['3×2 mm',500,2.7],['3×1.5 mm',500,2],['3.5×2 mm',500,4.66],['4×2 mm',500,2],['4.5×2.5 mm',500,3.67],['5×2.5 mm',200,3.08],['6×3 mm',200,4.62],['7×3.5 mm',200,8.36],['8×4 mm',100,12.1],['9×4.5 mm',100,26.4],['10×5 mm',50,26.4],['12×6 mm',25,57.2],['14×7 mm',25,72.6]],
+    'baguette': [['1.1×0.8 mm',1000,2.15],['1.2×0.8 mm',1000,1.66],['1.3×0.8 mm',1000,1.66],['1.4×0.8 mm',1000,1.66],['1.5×0.8 mm',1000,1.66],['1.6×0.8 mm',1000,1.66],['1.7×0.8 mm',1000,1.66],['1.8×0.8 mm',1000,1.66],['1.9×0.8 mm',1000,2.33],['2×0.8 mm',1000,2.33],['1.5×1 mm',1000,2.33],['2×1 mm',1000,2.33],['2.5×1 mm',1000,2.33],['1.5×1.25 mm',1000,2.33],['2×1.25 mm',1000,2.33],['2.1×1.25 mm',1000,2.33],['2.25×1.25 mm',1000,2.33],['2.3×1.25 mm',1000,2.33],['2.4×1.25 mm',1000,2.33],['2.5×1.25 mm',1000,2.33],['2.6×1.25 mm',1000,2.33],['2.7×1.25 mm',1000,2.33],['2.8×1.25 mm',1000,2.33],['2.9×1.25 mm',1000,2.33],['2×1.5 mm',1000,2.33],['2.1×1.5 mm',1000,2.33],['2.25×1.5 mm',1000,2.33],['2.3×1.5 mm',1000,2.33],['2.4×1.5 mm',1000,2.33],['2.5×1.5 mm',1000,2.33],['2.6×1.5 mm',1000,2.33],['2.75×1.5 mm',1000,2.33],['2.8×1.5 mm',1000,2.33],['2.9×1.5 mm',1000,2.33],['3×1.5 mm',1000,2.33],['3.25×1.5 mm',500,2.09],['3.5×1.5 mm',500,2.33],['3.5×1.75 mm',500,2.46],['3×2 mm',1000,2.33],['3.5×2 mm',500,2.33],['3.75×2 mm',500,2.33],['4×2 mm',500,1.93],['3×2.5 mm',1000,2.76],['4×2.5 mm',500,3.96],['4.5×2.5 mm',500,5.8],['5×2.5 mm',200,5.8],['4×3 mm',500,5.8],['4.5×3 mm',500,5.8],['5×3 mm',200,9.46],['6×3 mm',200,13.2],['4×3.5 mm',500,5.8],['6×4 mm',200,16.5],['7×5 mm',200,28.6],['8×4 mm',200,55],['9×7 mm',200,61.6]],
+    'oval': [['2×1.5 mm',500,5.5],['2.5×1.5 mm',500,5.5],['3×2 mm',500,2],['3×2.5 mm',500,2.64],['3.5×2.5 mm',500,2.83],['4×2 mm',500,5.5],['4×3 mm',500,2.42],['4.5×3.5 mm',500,4.18],['5×3 mm',200,3.3],['5×4 mm',200,6.6],['5.5×4.5 mm',200,6.6],['6×4 mm',200,6.94],['7×5 mm',100,11.66],['8×5 mm',100,19.55],['8×6 mm',100,17.6],['9×6 mm',50,37.4],['9×7 mm',50,25.3],['10×7 mm',50,55],['10×8 mm',50,52.8],['11×8 mm',50,77],['11×9 mm',50,77],['12×8 mm',25,90.2],['12×9 mm',25,142.35],['12×10 mm',25,94.6],['16×12 mm',25,165],['14×10 mm',25,110],['14×12 mm',25,171.6],['15×11 mm',25,193.11],['18×13 mm',15,232.22]],
+    'pear': [['2×1.5 mm',500,5.5],['2.5×1.5 mm',500,5.5],['3×2 mm',500,2],['3×2.5 mm',500,2.64],['3.5×2.5 mm',500,2.83],['4×2 mm',500,5.5],['4×3 mm',500,2.42],['4.5×3.5 mm',500,4.18],['5×3 mm',200,3.3],['5×4 mm',200,6.6],['5.5×4.5 mm',200,6.6],['6×4 mm',200,6.94],['7×5 mm',100,11.66],['8×5 mm',100,19.55],['8×6 mm',100,17.6],['9×6 mm',50,37.4],['9×7 mm',50,25.3],['10×7 mm',50,55],['10×8 mm',50,52.8],['11×8 mm',50,77],['11×9 mm',50,77],['12×8 mm',25,90.2],['12×9 mm',25,142.35],['12×10 mm',25,94.6],['16×12 mm',25,165],['14×10 mm',25,110],['14×12 mm',25,171.6],['15×11 mm',25,193.11],['18×13 mm',15,232.22]],
+    'octagon-princess': [['3×2 mm',500,5.5],['4×2 mm',500,6.16],['4×3 mm',500,8.8],['5×4 mm',200,13.2],['5×3 mm',200,13.2],['6×4 mm',200,17.6],['7×5 mm',100,33],['8×6 mm',100,28.11],['9×7 mm',50,55],['10×8 mm',50,68.2],['11×9 mm',25,88],['12×10 mm',25,110],['14×10 mm',25,127.6],['15×10 mm',15,141.29],['16×12 mm',15,127.6]],
+    'princess': [['1.5 mm',1000,2],['1.75 mm',1000,2],['2 mm',1000,2],['2.25 mm',500,2],['2.5 mm',500,2.2],['2.75 mm',500,2.2],['3 mm',500,2.42],['3.25 mm',200,4.4],['3.5 mm',200,4.84],['3.75 mm',200,5.94],['4 mm',200,5.06],['4.5 mm',200,9.46],['4.75 mm',100,9.96],['5 mm',100,11],['5.5 mm',100,20.51],['6 mm',100,19.36],['6.5 mm',100,35.2],['7 mm',100,39.6],['7.5 mm',100,47.79],['8 mm',50,48.4],['8.5 mm',50,60.5],['9 mm',50,49.87],['10 mm',25,72.72],['11 mm',25,103.89],['12 mm',25,132],['13 mm',25,275],['14 mm',25,297]],
+    'heart': [['2.5 mm',200,7.21],['3 mm',200,4.08],['3.5 mm',200,9.46],['4 mm',200,6.38],['5 mm',100,11.88],['6 mm',100,18.7],['6.5 mm',100,34.94],['7 mm',100,33],['7.5 mm',50,57.2],['8 mm',50,48.4],['9 mm',50,70.4],['10 mm',25,77],['11 mm',25,127.6],['12 mm',25,149.6],['13 mm',25,198],['14 mm',25,253],['15 mm',25,297]],
+    'triangle': [['3 mm',500,8.8],['3.5 mm',500,7.7],['4 mm',200,8.8],['5 mm',100,16.62],['6 mm',100,29.34],['7 mm',50,37.89],['8 mm',50,66],['9 mm',50,149.11],['10 mm',25,165]],
+    'star': [['3 mm',200,8.67],['4 mm',200,12.1],['5 mm',100,18.16],['6 mm',100,28.6],['7 mm',50,46.38],['8 mm',50,38.5],['9 mm',50,72.87],['10 mm',25,77.14]],
+    'asscher': [['3 mm',200,11],['4 mm',200,12.1],['5 mm',100,20.9],['6 mm',100,35.2],['7 mm',50,70.4],['8 mm',50,92.4],['9 mm',50,127.11],['10 mm',25,165]],
+    'cushion': [['2 mm',200,5.5],['2.5 mm',200,6.16],['3 mm',200,9.72],['4 mm',200,13.59],['5 mm',100,18.7],['6 mm',100,28.6],['7 mm',50,39.6],['8 mm',50,53.78],['9 mm',50,61.11],['10 mm',25,88],['11 mm',25,145.44],['12 mm',25,198],['13 mm',25,198],['15 mm',25,286]],
+    'octagon-step': [['3×2 mm',500,5.5],['4×2 mm',500,5.5],['4×3 mm',500,8.8],['5×3 mm',200,10.56],['5×4 mm',200,14.3],['6×4 mm',100,17.6],['7×5 mm',100,28.6],['8×6 mm',100,39.6],['9×7 mm',50,62.34],['10×8 mm',50,83.6],['11×9 mm',50,149.6],['12×10 mm',25,187],['12×9 mm',25,211.45],['14×10 mm',25,264]],
   },
   'aa|ruby2': {
-    'princess': [['1.5 mm',1,4.3],['1.75 mm',1,4.3],['2 mm',1,4.3],['2.25 mm',1,4.34],['2.5 mm',1,4.48],['2.75 mm',1,6.37],['3 mm',1,7],['3.25 mm',1,9.66],['3.5 mm',1,11.2],['4 mm',1,12.6],['4.5 mm',1,13.86],['5 mm',1,25.2],['5.5 mm',1,21.42],['6 mm',1,40.32],['7 mm',1,55.44],['8 mm',1,80.64],['9 mm',1,113.4]],
-    'marquise': [['3×1.5 mm',1,4.55],['3×2 mm',1,6.3],['4×2 mm',1,5.04],['5×2.5 mm',1,7.56],['6×3 mm',1,12.04],['7×3.5 mm',1,20.16],['8×4 mm',1,28],['9×4.5 mm',1,47.6],['10×5 mm',1,50.4],['12×6 mm',1,72.8],['14×7 mm',1,106.4]],
-    'oval': [['3×2 mm',1,4.48],['3.5×2.5 mm',1,10.08],['3×2.5 mm',1,8.33],['4×3 mm',1,8.68],['4.5×3.5 mm',1,16.38],['4×2.5 mm',1,16.38],['5×3 mm',1,10.08],['5×4 mm',1,15.4],['6×4 mm',1,16.63],['6×5 mm',1,32.76],['7×5 mm',1,26.46],['8×5 mm',1,32.76],['8×6 mm',1,37.8],['9×7 mm',1,56],['10×7 mm',1,64.4],['10×8 mm',1,75.6],['11×7 mm',1,99.4],['12×8 mm',1,103.6],['14×10 mm',1,163.8],['11×9 mm',1,103.6],['12×10 mm',1,134.4],['9×6 mm',1,47.6]],
-    'pear': [['3×2 mm',1,4.48],['3.5×2.5 mm',1,10.08],['3×2.5 mm',1,8.33],['4×3 mm',1,8.68],['4.5×3.5 mm',1,16.38],['4×2.5 mm',1,16.38],['5×3 mm',1,10.08],['5×4 mm',1,15.4],['6×4 mm',1,16.63],['6×5 mm',1,32.76],['7×5 mm',1,26.46],['8×5 mm',1,32.76],['8×6 mm',1,37.8],['9×7 mm',1,56],['10×7 mm',1,64.4],['10×8 mm',1,75.6],['11×7 mm',1,99.4],['12×8 mm',1,103.6],['14×10 mm',1,163.8],['11×9 mm',1,103.6],['12×10 mm',1,134.4],['9×6 mm',1,47.6]],
-    'asscher': [['3 mm',1,11.34],['4 mm',1,21.92],['5 mm',1,37.8],['6 mm',1,50.4],['7 mm',1,80.64],['8 mm',1,113.4],['9 mm',1,130.9],['10 mm',1,226.8]],
-    'octagon-step': [['3×2 mm',1,12.1],['4×2 mm',1,7.56],['4×3 mm',1,16.38],['5×3 mm',1,11.34],['5×4 mm',1,19.6],['6×4 mm',1,23.94],['7×5 mm',1,42.84],['8×6 mm',1,64.82],['9×7 mm',1,84],['10×8 mm',1,106.4],['11×9 mm',1,172.8],['12×9 mm',1,207.36],['12×10 mm',1,183.6],['14×10 mm',1,237.6]],
-    'octagon-princess': [['3×2 mm',1,12.1],['4×2 mm',1,7.56],['4×3 mm',1,16.38],['5×3 mm',1,11.34],['5×4 mm',1,19.6],['6×4 mm',1,23.94],['7×5 mm',1,42.84],['8×6 mm',1,64.82],['9×7 mm',1,84],['10×8 mm',1,106.4],['11×9 mm',1,172.8],['12×9 mm',1,207.36],['12×10 mm',1,183.6],['14×10 mm',1,237.6]],
-    'triangle': [['3 mm',1,13.44],['4 mm',1,16.8],['5 mm',1,36.4],['6 mm',1,56],['7 mm',1,84],['8 mm',1,109.2],['9 mm',1,139.2],['10 mm',1,168]],
-    'star': [['3 mm',1,12.6],['4 mm',1,20.16],['5 mm',1,29.23],['6 mm',1,48.38],['7 mm',1,90.72],['8 mm',1,118.8]],
-    'cushion': [['2 mm',1,7.56],['3 mm',1,10.64],['4 mm',1,14.28],['5 mm',1,21],['6 mm',1,30.94],['7 mm',1,45.22],['8 mm',1,64.26],['9 mm',1,124.74],['10 mm',1,130.9]],
-    'heart': [['3 mm',1,9.45],['3.5 mm',1,11.2],['4 mm',1,13.61],['5 mm',1,21.42],['6 mm',1,33.6],['7 mm',1,43.89],['8 mm',1,60],['9 mm',1,148.32],['10 mm',1,180]],
-    'trillion': [['3 mm',1,12.04],['4 mm',1,18.2],['5 mm',1,28],['6 mm',1,44.8],['7 mm',1,64.4],['8 mm',1,92.4],['9 mm',1,120],['10 mm',1,151.2]],
-    'round': [['0.70 mm',1,1.13],['0.80 mm',1,0.5],['0.90 mm',1,0.42],['1.00 mm',1,0.36],['1.10 mm',1,0.45],['1.20 mm',1,0.53],['1.30 mm',1,0.6],['1.40 mm',1,0.66],['1.50 mm',1,0.73],['1.60 mm',1,0.81],['1.70 mm',1,0.9],['1.80 mm',1,1.01],['1.90 mm',1,1.13],['2.00 mm',1,1.21],['2.10 mm',1,1.74],['2.20 mm',1,1.85],['2.25 mm',1,1.89],['2.30 mm',1,2.18],['2.40 mm',1,2.52],['2.50 mm',1,2.66],['2.60 mm',1,3.08],['2.75 mm',1,3.02],['2.80 mm',1,3.15],['2.90 mm',1,3.53],['3.00 mm',1,4.79],['3.25 mm',1,4.79],['3.50 mm',1,5.8],['3.75 mm',1,7.06],['4.00 mm',1,8.82],['4.50 mm',1,13.36],['5.00 mm',1,15.88],['5.50 mm',1,20.16],['6.00 mm',1,23.94],['6.50 mm',1,30.24],['7.00 mm',1,37.8],['7.50 mm',1,44.1],['8.00 mm',1,50.4],['9.00 mm',1,69.6]],
-    'baguette': [['3×1.5 mm',1,3.36],['1.5×1 mm',1,3.28],['2×1 mm',1,3.28],['2×1.5 mm',1,3.36],['2.5×1.5 mm',1,3.28],['3×2 mm',1,5.04],['3.5×1.5 mm',1,3.53],['4×2 mm',1,5.04],['4.5×2 mm',1,8.82],['5×2.5 mm',1,9.8],['5×3 mm',1,12.6],['6×3 mm',1,17.64]],
-    'tapered': [['3×2×1.5 mm',1,4.2],['4×2×1.5 mm',1,4.54]],
+    'princess': [['1.5 mm',1000,4.3],['1.75 mm',1000,4.3],['2 mm',1000,4.3],['2.25 mm',500,4.34],['2.5 mm',500,4.48],['2.75 mm',500,6.37],['3 mm',500,7],['3.25 mm',200,9.66],['3.5 mm',200,11.2],['4 mm',200,12.6],['4.5 mm',200,13.86],['5 mm',100,25.2],['5.5 mm',100,21.42],['6 mm',100,40.32],['7 mm',100,55.44],['8 mm',50,80.64],['9 mm',50,113.4]],
+    'marquise': [['3×1.5 mm',500,4.55],['3×2 mm',500,6.3],['4×2 mm',500,5.04],['5×2.5 mm',200,7.56],['6×3 mm',200,12.04],['7×3.5 mm',200,20.16],['8×4 mm',100,28],['9×4.5 mm',100,47.6],['10×5 mm',50,50.4],['12×6 mm',25,72.8],['14×7 mm',25,106.4]],
+    'oval': [['3×2 mm',500,4.48],['3.5×2.5 mm',500,10.08],['3×2.5 mm',500,8.33],['4×3 mm',500,8.68],['4.5×3.5 mm',500,16.38],['4×2.5 mm',500,16.38],['5×3 mm',200,10.08],['5×4 mm',200,15.4],['6×4 mm',200,16.63],['6×5 mm',200,32.76],['7×5 mm',100,26.46],['8×5 mm',100,32.76],['8×6 mm',100,37.8],['9×7 mm',50,56],['10×7 mm',50,64.4],['10×8 mm',50,75.6],['11×7 mm',50,99.4],['12×8 mm',25,103.6],['14×10 mm',25,163.8],['11×9 mm',50,103.6],['12×10 mm',25,134.4],['9×6 mm',50,47.6]],
+    'pear': [['3×2 mm',500,4.48],['3.5×2.5 mm',500,10.08],['3×2.5 mm',500,8.33],['4×3 mm',500,8.68],['4.5×3.5 mm',500,16.38],['4×2.5 mm',500,16.38],['5×3 mm',200,10.08],['5×4 mm',200,15.4],['6×4 mm',200,16.63],['6×5 mm',200,32.76],['7×5 mm',100,26.46],['8×5 mm',100,32.76],['8×6 mm',100,37.8],['9×7 mm',50,56],['10×7 mm',50,64.4],['10×8 mm',50,75.6],['11×7 mm',50,99.4],['12×8 mm',25,103.6],['14×10 mm',25,163.8],['11×9 mm',50,103.6],['12×10 mm',25,134.4],['9×6 mm',50,47.6]],
+    'asscher': [['3 mm',200,11.34],['4 mm',200,21.92],['5 mm',100,37.8],['6 mm',100,50.4],['7 mm',50,80.64],['8 mm',50,113.4],['9 mm',50,130.9],['10 mm',25,226.8]],
+    'octagon-step': [['3×2 mm',500,12.1],['4×2 mm',500,7.56],['4×3 mm',500,16.38],['5×3 mm',200,11.34],['5×4 mm',200,19.6],['6×4 mm',100,23.94],['7×5 mm',100,42.84],['8×6 mm',100,64.82],['9×7 mm',50,84],['10×8 mm',50,106.4],['11×9 mm',50,172.8],['12×9 mm',25,207.36],['12×10 mm',25,183.6],['14×10 mm',25,237.6]],
+    'octagon-princess': [['3×2 mm',500,12.1],['4×2 mm',500,7.56],['4×3 mm',500,16.38],['5×3 mm',200,11.34],['5×4 mm',200,19.6],['6×4 mm',200,23.94],['7×5 mm',100,42.84],['8×6 mm',100,64.82],['9×7 mm',50,84],['10×8 mm',50,106.4],['11×9 mm',25,172.8],['12×9 mm',25,207.36],['12×10 mm',25,183.6],['14×10 mm',25,237.6]],
+    'triangle': [['3 mm',500,13.44],['4 mm',200,16.8],['5 mm',100,36.4],['6 mm',100,56],['7 mm',50,84],['8 mm',50,109.2],['9 mm',50,139.2],['10 mm',25,168]],
+    'star': [['3 mm',200,12.6],['4 mm',200,20.16],['5 mm',100,29.23],['6 mm',100,48.38],['7 mm',50,90.72],['8 mm',50,118.8]],
+    'cushion': [['2 mm',200,7.56],['3 mm',200,10.64],['4 mm',200,14.28],['5 mm',100,21],['6 mm',100,30.94],['7 mm',50,45.22],['8 mm',50,64.26],['9 mm',50,124.74],['10 mm',25,130.9]],
+    'heart': [['3 mm',200,9.45],['3.5 mm',200,11.2],['4 mm',200,13.61],['5 mm',100,21.42],['6 mm',100,33.6],['7 mm',100,43.89],['8 mm',50,60],['9 mm',50,148.32],['10 mm',25,180]],
+    'trillion': [['3 mm',200,12.04],['4 mm',200,18.2],['5 mm',100,28],['6 mm',100,44.8],['7 mm',50,64.4],['8 mm',50,92.4],['9 mm',50,120],['10 mm',25,151.2]],
+    'round': [['0.70 mm',1000,1.13],['0.80 mm',1000,0.5],['0.90 mm',1000,0.42],['1.00 mm',1000,0.36],['1.10 mm',1000,0.45],['1.20 mm',1000,0.53],['1.30 mm',1000,0.6],['1.40 mm',1000,0.66],['1.50 mm',1000,0.73],['1.60 mm',1000,0.81],['1.70 mm',1000,0.9],['1.80 mm',1000,1.01],['1.90 mm',1000,1.13],['2.00 mm',1000,1.21],['2.10 mm',500,1.74],['2.20 mm',500,1.85],['2.25 mm',500,1.89],['2.30 mm',500,2.18],['2.40 mm',500,2.52],['2.50 mm',500,2.66],['2.60 mm',500,3.08],['2.75 mm',500,3.02],['2.80 mm',500,3.15],['2.90 mm',500,3.53],['3.00 mm',500,4.79],['3.25 mm',200,4.79],['3.50 mm',200,5.8],['3.75 mm',200,7.06],['4.00 mm',200,8.82],['4.50 mm',200,13.36],['5.00 mm',100,15.88],['5.50 mm',100,20.16],['6.00 mm',100,23.94],['6.50 mm',100,30.24],['7.00 mm',100,37.8],['7.50 mm',100,44.1],['8.00 mm',50,50.4],['9.00 mm',50,69.6]],
+    'baguette': [['3×1.5 mm',1000,3.36],['1.5×1 mm',1000,3.28],['2×1 mm',1000,3.28],['2×1.5 mm',1000,3.36],['2.5×1.5 mm',1000,3.28],['3×2 mm',1000,5.04],['3.5×1.5 mm',500,3.53],['4×2 mm',500,5.04],['4.5×2 mm',500,8.82],['5×2.5 mm',200,9.8],['5×3 mm',200,12.6],['6×3 mm',200,17.64]],
+    'tapered': [['3×2×1.5 mm',1000,4.2],['4×2×1.5 mm',500,4.54]],
   },
   'aa|ruby3': {
-    'princess': [['1.5 mm',1,4.3],['1.75 mm',1,4.3],['2 mm',1,4.3],['2.25 mm',1,4.34],['2.5 mm',1,4.48],['2.75 mm',1,6.37],['3 mm',1,7],['3.25 mm',1,9.66],['3.5 mm',1,11.2],['4 mm',1,12.6],['4.5 mm',1,13.86],['5 mm',1,25.2],['5.5 mm',1,21.42],['6 mm',1,40.32],['7 mm',1,55.44],['8 mm',1,80.64],['9 mm',1,113.4]],
-    'marquise': [['3×1.5 mm',1,4.55],['3×2 mm',1,6.3],['4×2 mm',1,5.04],['5×2.5 mm',1,7.56],['6×3 mm',1,12.04],['7×3.5 mm',1,20.16],['8×4 mm',1,28],['9×4.5 mm',1,47.6],['10×5 mm',1,50.4],['12×6 mm',1,72.8],['14×7 mm',1,106.4]],
-    'oval': [['3×2 mm',1,4.48],['3.5×2.5 mm',1,10.08],['3×2.5 mm',1,8.33],['4×3 mm',1,8.68],['4.5×3.5 mm',1,16.38],['4×2.5 mm',1,16.38],['5×3 mm',1,10.08],['5×4 mm',1,15.4],['6×4 mm',1,16.63],['6×5 mm',1,32.76],['7×5 mm',1,26.46],['8×5 mm',1,32.76],['8×6 mm',1,37.8],['9×7 mm',1,56],['10×7 mm',1,64.4],['10×8 mm',1,75.6],['11×7 mm',1,99.4],['12×8 mm',1,103.6],['14×10 mm',1,163.8],['11×9 mm',1,103.6],['12×10 mm',1,134.4],['9×6 mm',1,47.6]],
-    'pear': [['3×2 mm',1,4.48],['3.5×2.5 mm',1,10.08],['3×2.5 mm',1,8.33],['4×3 mm',1,8.68],['4.5×3.5 mm',1,16.38],['4×2.5 mm',1,16.38],['5×3 mm',1,10.08],['5×4 mm',1,15.4],['6×4 mm',1,16.63],['6×5 mm',1,32.76],['7×5 mm',1,26.46],['8×5 mm',1,32.76],['8×6 mm',1,37.8],['9×7 mm',1,56],['10×7 mm',1,64.4],['10×8 mm',1,75.6],['11×7 mm',1,99.4],['12×8 mm',1,103.6],['14×10 mm',1,163.8],['11×9 mm',1,103.6],['12×10 mm',1,134.4],['9×6 mm',1,47.6]],
-    'asscher': [['3 mm',1,11.34],['4 mm',1,21.92],['5 mm',1,37.8],['6 mm',1,50.4],['7 mm',1,80.64],['8 mm',1,113.4],['9 mm',1,130.9],['10 mm',1,226.8]],
-    'octagon-step': [['3×2 mm',1,12.1],['4×2 mm',1,7.56],['4×3 mm',1,16.38],['5×3 mm',1,11.34],['5×4 mm',1,19.6],['6×4 mm',1,23.94],['7×5 mm',1,42.84],['8×6 mm',1,64.82],['9×7 mm',1,84],['10×8 mm',1,106.4],['11×9 mm',1,172.8],['12×9 mm',1,207.36],['12×10 mm',1,183.6],['14×10 mm',1,237.6]],
-    'octagon-princess': [['3×2 mm',1,12.1],['4×2 mm',1,7.56],['4×3 mm',1,16.38],['5×3 mm',1,11.34],['5×4 mm',1,19.6],['6×4 mm',1,23.94],['7×5 mm',1,42.84],['8×6 mm',1,64.82],['9×7 mm',1,84],['10×8 mm',1,106.4],['11×9 mm',1,172.8],['12×9 mm',1,207.36],['12×10 mm',1,183.6],['14×10 mm',1,237.6]],
-    'triangle': [['3 mm',1,13.44],['4 mm',1,16.8],['5 mm',1,36.4],['6 mm',1,56],['7 mm',1,84],['8 mm',1,109.2],['9 mm',1,139.2],['10 mm',1,168]],
-    'star': [['3 mm',1,12.6],['4 mm',1,20.16],['5 mm',1,29.23],['6 mm',1,48.38],['7 mm',1,90.72],['8 mm',1,118.8]],
-    'cushion': [['2 mm',1,7.56],['3 mm',1,10.64],['4 mm',1,14.28],['5 mm',1,21],['6 mm',1,30.94],['7 mm',1,45.22],['8 mm',1,64.26],['9 mm',1,124.74],['10 mm',1,130.9]],
-    'heart': [['3 mm',1,9.45],['3.5 mm',1,11.2],['4 mm',1,13.61],['5 mm',1,21.42],['6 mm',1,33.6],['7 mm',1,43.89],['8 mm',1,60],['9 mm',1,148.32],['10 mm',1,180]],
-    'trillion': [['3 mm',1,12.04],['4 mm',1,18.2],['5 mm',1,28],['6 mm',1,44.8],['7 mm',1,64.4],['8 mm',1,92.4],['9 mm',1,120],['10 mm',1,151.2]],
-    'round': [['0.70 mm',1,1.13],['0.80 mm',1,0.5],['0.90 mm',1,0.42],['1.00 mm',1,0.36],['1.10 mm',1,0.45],['1.20 mm',1,0.53],['1.30 mm',1,0.6],['1.40 mm',1,0.66],['1.50 mm',1,0.73],['1.60 mm',1,0.81],['1.70 mm',1,0.9],['1.80 mm',1,1.01],['1.90 mm',1,1.13],['2.00 mm',1,1.21],['2.10 mm',1,1.74],['2.20 mm',1,1.85],['2.25 mm',1,1.89],['2.30 mm',1,2.18],['2.40 mm',1,2.52],['2.50 mm',1,2.66],['2.60 mm',1,3.08],['2.75 mm',1,3.02],['2.80 mm',1,3.15],['2.90 mm',1,3.53],['3.00 mm',1,4.79],['3.25 mm',1,4.79],['3.50 mm',1,5.8],['3.75 mm',1,7.06],['4.00 mm',1,8.82],['4.50 mm',1,13.36],['5.00 mm',1,15.88],['5.50 mm',1,20.16],['6.00 mm',1,23.94],['6.50 mm',1,30.24],['7.00 mm',1,37.8],['7.50 mm',1,44.1],['8.00 mm',1,50.4],['9.00 mm',1,69.6]],
-    'baguette': [['3×1.5 mm',1,3.36],['1.5×1 mm',1,3.28],['2×1 mm',1,3.28],['2×1.5 mm',1,3.36],['2.5×1.5 mm',1,3.28],['3×2 mm',1,5.04],['3.5×1.5 mm',1,3.53],['4×2 mm',1,5.04],['4.5×2 mm',1,8.82],['5×2.5 mm',1,9.8],['5×3 mm',1,12.6],['6×3 mm',1,17.64]],
-    'tapered': [['3×2×1.5 mm',1,4.2],['4×2×1.5 mm',1,4.54]],
+    'princess': [['1.5 mm',1000,4.3],['1.75 mm',1000,4.3],['2 mm',1000,4.3],['2.25 mm',500,4.34],['2.5 mm',500,4.48],['2.75 mm',500,6.37],['3 mm',500,7],['3.25 mm',200,9.66],['3.5 mm',200,11.2],['4 mm',200,12.6],['4.5 mm',200,13.86],['5 mm',100,25.2],['5.5 mm',100,21.42],['6 mm',100,40.32],['7 mm',100,55.44],['8 mm',50,80.64],['9 mm',50,113.4]],
+    'marquise': [['3×1.5 mm',500,4.55],['3×2 mm',500,6.3],['4×2 mm',500,5.04],['5×2.5 mm',200,7.56],['6×3 mm',200,12.04],['7×3.5 mm',200,20.16],['8×4 mm',100,28],['9×4.5 mm',100,47.6],['10×5 mm',50,50.4],['12×6 mm',25,72.8],['14×7 mm',25,106.4]],
+    'oval': [['3×2 mm',500,4.48],['3.5×2.5 mm',500,10.08],['3×2.5 mm',500,8.33],['4×3 mm',500,8.68],['4.5×3.5 mm',500,16.38],['4×2.5 mm',500,16.38],['5×3 mm',200,10.08],['5×4 mm',200,15.4],['6×4 mm',200,16.63],['6×5 mm',200,32.76],['7×5 mm',100,26.46],['8×5 mm',100,32.76],['8×6 mm',100,37.8],['9×7 mm',50,56],['10×7 mm',50,64.4],['10×8 mm',50,75.6],['11×7 mm',50,99.4],['12×8 mm',25,103.6],['14×10 mm',25,163.8],['11×9 mm',50,103.6],['12×10 mm',25,134.4],['9×6 mm',50,47.6]],
+    'pear': [['3×2 mm',500,4.48],['3.5×2.5 mm',500,10.08],['3×2.5 mm',500,8.33],['4×3 mm',500,8.68],['4.5×3.5 mm',500,16.38],['4×2.5 mm',500,16.38],['5×3 mm',200,10.08],['5×4 mm',200,15.4],['6×4 mm',200,16.63],['6×5 mm',200,32.76],['7×5 mm',100,26.46],['8×5 mm',100,32.76],['8×6 mm',100,37.8],['9×7 mm',50,56],['10×7 mm',50,64.4],['10×8 mm',50,75.6],['11×7 mm',50,99.4],['12×8 mm',25,103.6],['14×10 mm',25,163.8],['11×9 mm',50,103.6],['12×10 mm',25,134.4],['9×6 mm',50,47.6]],
+    'asscher': [['3 mm',200,11.34],['4 mm',200,21.92],['5 mm',100,37.8],['6 mm',100,50.4],['7 mm',50,80.64],['8 mm',50,113.4],['9 mm',50,130.9],['10 mm',25,226.8]],
+    'octagon-step': [['3×2 mm',500,12.1],['4×2 mm',500,7.56],['4×3 mm',500,16.38],['5×3 mm',200,11.34],['5×4 mm',200,19.6],['6×4 mm',100,23.94],['7×5 mm',100,42.84],['8×6 mm',100,64.82],['9×7 mm',50,84],['10×8 mm',50,106.4],['11×9 mm',50,172.8],['12×9 mm',25,207.36],['12×10 mm',25,183.6],['14×10 mm',25,237.6]],
+    'octagon-princess': [['3×2 mm',500,12.1],['4×2 mm',500,7.56],['4×3 mm',500,16.38],['5×3 mm',200,11.34],['5×4 mm',200,19.6],['6×4 mm',200,23.94],['7×5 mm',100,42.84],['8×6 mm',100,64.82],['9×7 mm',50,84],['10×8 mm',50,106.4],['11×9 mm',25,172.8],['12×9 mm',25,207.36],['12×10 mm',25,183.6],['14×10 mm',25,237.6]],
+    'triangle': [['3 mm',500,13.44],['4 mm',200,16.8],['5 mm',100,36.4],['6 mm',100,56],['7 mm',50,84],['8 mm',50,109.2],['9 mm',50,139.2],['10 mm',25,168]],
+    'star': [['3 mm',200,12.6],['4 mm',200,20.16],['5 mm',100,29.23],['6 mm',100,48.38],['7 mm',50,90.72],['8 mm',50,118.8]],
+    'cushion': [['2 mm',200,7.56],['3 mm',200,10.64],['4 mm',200,14.28],['5 mm',100,21],['6 mm',100,30.94],['7 mm',50,45.22],['8 mm',50,64.26],['9 mm',50,124.74],['10 mm',25,130.9]],
+    'heart': [['3 mm',200,9.45],['3.5 mm',200,11.2],['4 mm',200,13.61],['5 mm',100,21.42],['6 mm',100,33.6],['7 mm',100,43.89],['8 mm',50,60],['9 mm',50,148.32],['10 mm',25,180]],
+    'trillion': [['3 mm',200,12.04],['4 mm',200,18.2],['5 mm',100,28],['6 mm',100,44.8],['7 mm',50,64.4],['8 mm',50,92.4],['9 mm',50,120],['10 mm',25,151.2]],
+    'round': [['0.70 mm',1000,1.13],['0.80 mm',1000,0.5],['0.90 mm',1000,0.42],['1.00 mm',1000,0.36],['1.10 mm',1000,0.45],['1.20 mm',1000,0.53],['1.30 mm',1000,0.6],['1.40 mm',1000,0.66],['1.50 mm',1000,0.73],['1.60 mm',1000,0.81],['1.70 mm',1000,0.9],['1.80 mm',1000,1.01],['1.90 mm',1000,1.13],['2.00 mm',1000,1.21],['2.10 mm',500,1.74],['2.20 mm',500,1.85],['2.25 mm',500,1.89],['2.30 mm',500,2.18],['2.40 mm',500,2.52],['2.50 mm',500,2.66],['2.60 mm',500,3.08],['2.75 mm',500,3.02],['2.80 mm',500,3.15],['2.90 mm',500,3.53],['3.00 mm',500,4.79],['3.25 mm',200,4.79],['3.50 mm',200,5.8],['3.75 mm',200,7.06],['4.00 mm',200,8.82],['4.50 mm',200,13.36],['5.00 mm',100,15.88],['5.50 mm',100,20.16],['6.00 mm',100,23.94],['6.50 mm',100,30.24],['7.00 mm',100,37.8],['7.50 mm',100,44.1],['8.00 mm',50,50.4],['9.00 mm',50,69.6]],
+    'baguette': [['3×1.5 mm',1000,3.36],['1.5×1 mm',1000,3.28],['2×1 mm',1000,3.28],['2×1.5 mm',1000,3.36],['2.5×1.5 mm',1000,3.28],['3×2 mm',1000,5.04],['3.5×1.5 mm',500,3.53],['4×2 mm',500,5.04],['4.5×2 mm',500,8.82],['5×2.5 mm',200,9.8],['5×3 mm',200,12.6],['6×3 mm',200,17.64]],
+    'tapered': [['3×2×1.5 mm',1000,4.2],['4×2×1.5 mm',500,4.54]],
   },
 };
 function corSizes(gradeId, colorId, shape) {
@@ -2979,7 +3179,7 @@ const WHITEFANCY_SHEETS = {
 };
 const WHITEFANCY_SHAPES_BY_GRADE = {
   leplus: ['round','oval','pear','marquise','princess','cushion','oblong-cushion','asscher','octagon-princess','octagon-step','curved-trillion','heart','star'],
-  audesus: ['round','oval','pear','marquise','princess','cushion','oblong-cushion','curved-trillion','triangle','heart','baguette'],
+  audesus: ['round','oval','pear','marquise','princess','cushion','oblong-cushion','curved-trillion','triangle','heart','baguette','alphabet'],
   excel: ['round','oval','pear','princess','marquise','heart','triangle','octagon-step','octagon-princess','cushion','oblong-cushion'],
   deccan: ['oval','pear','princess','marquise','heart','triangle','octagon-step','octagon-princess','cushion','asscher','clover','flower5','tapered','baguette'],
 };
@@ -3201,7 +3401,6 @@ const CZ_SHEETS = {
     'heart': [['1.5 mm',200,5.2],['1.75 mm',200,6.4],['2 mm',200,8.6],['2.25 mm',200,9],['2.5 mm',200,9.8],['2.75 mm',100,11.6],['3 mm',100,11.6],['3.25 mm',100,15],['3.5 mm',100,18.2],['3.75 mm',100,19.4],['4 mm',100,20.8],['4.5 mm',50,28.6],['5 mm',50,31.2],['6 mm',50,46.8],['7 mm',25,72.8],['8 mm',25,83.2]],
     'triangle': [['1.5 mm',200,5.2],['1.75 mm',200,6.4],['2 mm',200,8.6],['2.25 mm',200,9],['2.5 mm',200,9.8],['2.75 mm',100,11.6],['3 mm',100,11.6],['3.25 mm',100,15],['3.5 mm',100,18.2],['3.75 mm',100,19.4],['4 mm',100,20.8],['4.5 mm',50,28.6],['5 mm',50,31.2],['6 mm',50,46.8],['7 mm',25,72.8],['8 mm',25,83.2]],
     'trillion': [['1.5 mm',200,5.2],['1.75 mm',200,6.4],['2 mm',200,8.6],['2.25 mm',200,9],['2.5 mm',200,9.8],['2.75 mm',100,11.6],['3 mm',100,11.6],['3.25 mm',100,15],['3.5 mm',100,18.2],['3.75 mm',100,19.4],['4 mm',100,20.8],['4.5 mm',50,28.6],['5 mm',50,31.2],['6 mm',50,46.8],['7 mm',25,72.8],['8 mm',25,83.2]],
-    'star': [['1.5 mm',200,5.2],['1.75 mm',200,6.4],['2 mm',200,8.6],['2.25 mm',200,9],['2.5 mm',200,9.8],['2.75 mm',100,11.6],['3 mm',100,11.6],['3.25 mm',100,15],['3.5 mm',100,18.2],['3.75 mm',100,19.4],['4 mm',100,20.8],['4.5 mm',50,28.6],['5 mm',50,31.2],['6 mm',50,46.8],['7 mm',25,72.8],['8 mm',25,83.2]],
   },
   'excele|purple': {
     'round': [['0.80 mm',1000,0.88],['0.90 mm',1000,0.78],['1.00 mm',1000,0.65],['1.10 mm',1000,0.65],['1.15 mm',1000,0.7],['1.20 mm',1000,0.7],['1.25 mm',1000,0.7],['1.30 mm',1000,0.7],['1.40 mm',1000,0.78],['1.50 mm',1000,0.78],['1.60 mm',1000,0.9],['1.70 mm',1000,1.03],['1.75 mm',1000,1.07],['1.80 mm',1000,1.07],['1.90 mm',1000,1.27],['2.00 mm',1000,1.27],['2.10 mm',500,1.43],['2.20 mm',500,1.43],['2.30 mm',500,1.55],['2.40 mm',500,1.55],['2.50 mm',500,1.55],['2.60 mm',500,1.88],['2.70 mm',500,1.88],['2.80 mm',500,2],['2.90 mm',500,2],['3.00 mm',500,2],['3.20 mm',200,3.12],['3.25 mm',200,2.3],['3.50 mm',200,3.12],['3.75 mm',200,4],['4.00 mm',200,4],['4.25 mm',100,5.75],['4.50 mm',100,6.25],['4.75 mm',100,8.25],['5.00 mm',100,8.25],['5.25 mm',50,9.25],['5.50 mm',50,9.25],['5.75 mm',50,12.25],['6.00 mm',50,12.25],['6.25 mm',50,14.25],['6.50 mm',50,15],['6.75 mm',50,15],['7.00 mm',50,15],['7.25 mm',50,31.25],['7.50 mm',50,19.75],['8.00 mm',50,21.25],['9.00 mm',50,40],['10.00 mm',50,48.25],['11.00 mm',50,57.5],['12.00 mm',50,71.25]],
@@ -3411,7 +3610,7 @@ const CZ_SHAPES_BY_KEY = {
   'excele|aqua': ['round','pear','oval','octagon-step','octagon-princess','marquise','cushion','princess','baguette','heart','triangle','trillion','asscher','hexagon','star','oblong-cushion'],
   'excele|green': ['pear','oval','round','marquise','princess','octagon-princess','baguette','heart','triangle','cushion','asscher','hexagon'],
   'excele|tanzanite': ['pear','oval','round','marquise','princess','octagon-princess','baguette','heart','triangle','cushion','oblong-cushion','octagon-step','trillion'],
-  'excele|tcf': ['round','oval','pear','marquise','baguette','octagon-step','princess','heart','triangle','trillion','star'],
+  'excele|tcf': ['round','oval','pear','marquise','baguette','octagon-step','princess','heart','triangle','trillion'],
   'excele|purple': ['round','oval','pear','marquise','princess','cushion','heart','triangle','oblong-cushion','octagon-step','octagon-princess'],
   'excele|inkblue': ['round','oval','pear','marquise','princess','cushion','heart','triangle','oblong-cushion','octagon-step','octagon-princess'],
   'excele|pink': ['round','oval','pear','marquise','princess','cushion','heart','triangle','oblong-cushion','octagon-step','octagon-princess'],
@@ -3870,7 +4069,7 @@ window.evileyeSizes = evileyeSizes; window.evileyeSku = evileyeSku;
 // Bracelet: colours differ per style. Cartier = full 21-colour chart; Rolex = 6 metallic finishes.
 const BRACELET_BY_GRADE = {
   cartier: {
-    imgPrefix: 'assets/products/bracelet-',
+    imgPrefix: '/assets/products/bracelet-',
     colors: [
       { id: 'silver', name: 'Silver', hex: '#C0C2C4' }, { id: 'lavender', name: 'Lavender', hex: '#9B7BBF' },
       { id: 'wine', name: 'Wine', hex: '#6E1A2A' }, { id: 'royal', name: 'Royal Blue', hex: '#1E3A8A' },
@@ -3886,7 +4085,7 @@ const BRACELET_BY_GRADE = {
     ],
   },
   rolex: {
-    imgPrefix: 'assets/products/rolexbr-',
+    imgPrefix: '/assets/products/rolexbr-',
     colors: [
       { id: 'silver', name: 'Silver', hex: '#C0C2C4' },
       { id: 'mauve', name: 'Mauve', hex: '#9E6E7A' },
@@ -3896,11 +4095,320 @@ const BRACELET_BY_GRADE = {
       { id: 'black', name: 'Black', hex: '#2A2A28' },
     ],
   },
+  'omega': {
+    imgPrefix: '/assets/products/bracelet-omega-',
+    colors: [
+      { id: 'grey', name: 'Grey', hex: '#A0ACA2' },
+      { id: 'red', name: 'Red', hex: '#E03541' },
+      { id: 'hot-pink', name: 'Hot Pink', hex: '#E3314A' },
+      { id: 'plum', name: 'Plum', hex: '#5D4371' },
+      { id: 'pink', name: 'Pink', hex: '#E19D94' },
+      { id: 'beige', name: 'Beige', hex: '#AFA496' },
+      { id: 'hot-pink-2', name: 'Hot Pink 2', hex: '#EA3F74' },
+      { id: 'pink-2', name: 'Pink 2', hex: '#D46BB1' },
+      { id: 'rose-pink', name: 'Rose Pink', hex: '#AA5384' },
+      { id: 'charcoal', name: 'Charcoal', hex: '#484446' },
+      { id: 'red-2', name: 'Red 2', hex: '#DF182C' },
+      { id: 'sky-blue', name: 'Sky Blue', hex: '#73A3CE' },
+      { id: 'pink-3', name: 'Pink 3', hex: '#E5ADAB' },
+      { id: 'silver', name: 'Silver', hex: '#BABBB9' },
+      { id: 'olive', name: 'Olive', hex: '#937049' },
+      { id: 'olive-2', name: 'Olive 2', hex: '#78622C' },
+      { id: 'brown', name: 'Brown', hex: '#614A40' },
+      { id: 'red-3', name: 'Red 3', hex: '#D52B3D' },
+      { id: 'blue', name: 'Blue', hex: '#2D6BBF' },
+      { id: 'baby-pink', name: 'Baby Pink', hex: '#F3BAC1' },
+      { id: 'green', name: 'Green', hex: '#44A973' },
+      { id: 'violet', name: 'Violet', hex: '#5B4AA8' },
+      { id: 'hot-pink-3', name: 'Hot Pink 3', hex: '#DE2F65' },
+      { id: 'green-2', name: 'Green 2', hex: '#3C9358' },
+    ],
+  },
+  'crimson': {
+    imgPrefix: '/assets/products/bracelet-crimson-',
+    colors: [
+      { id: 'black', name: 'Black', hex: '#2B2B2B' },
+      { id: 'brown', name: 'Brown', hex: '#5A3A28' },
+      { id: 'off-white', name: 'Off White', hex: '#ECE7DA' },
+      { id: 'red', name: 'Red', hex: '#C0202E' },
+      { id: 'pink', name: 'Pink', hex: '#E08AA0' },
+    ],
+  },
+  'matrix': {
+    imgPrefix: '/assets/products/bracelet-matrix-',
+    colors: [
+      { id: 'rose-gold', name: 'Rose Gold', hex: '#B98A6A' },
+      { id: 'blue', name: 'Blue', hex: '#274B7A' },
+      { id: 'gold', name: 'Gold', hex: '#C9A227' },
+      { id: 'silver', name: 'Silver', hex: '#BFC2C6' },
+      { id: 'black', name: 'Black', hex: '#2E2E2E' },
+    ],
+  },
+  'obsidian': {
+    imgPrefix: '/assets/products/bracelet-obsidian-',
+    colors: [
+      { id: 'rose-gold', name: 'Rose Gold', hex: '#C7987A' },
+      { id: 'silver', name: 'Silver', hex: '#B9BCC0' },
+      { id: 'blue', name: 'Blue', hex: '#28517E' },
+      { id: 'black', name: 'Black', hex: '#2A2A2C' },
+      { id: 'gold', name: 'Gold', hex: '#C9A227' },
+    ],
+  },
+  'gents-heavy': {
+    imgPrefix: '/assets/products/bracelet-gents-heavy-',
+    colors: [
+      { id: 'black', name: 'Black', hex: '#3E3E3D' },
+      { id: 'tan', name: 'Tan', hex: '#6F5C4D' },
+      { id: 'black-2', name: 'Black 2', hex: '#494847' },
+      { id: 'green', name: 'Green', hex: '#358660' },
+      { id: 'forest-green', name: 'Forest Green', hex: '#444A46' },
+      { id: 'orange', name: 'Orange', hex: '#403B35' },
+      { id: 'navy-blue', name: 'Navy Blue', hex: '#495469' },
+      { id: 'green-2', name: 'Green 2', hex: '#4C5B55' },
+      { id: 'black-3', name: 'Black 3', hex: '#403F3F' },
+      { id: 'red', name: 'Red', hex: '#5D4141' },
+      { id: 'vintage-brown', name: 'Vintage Brown', hex: '#6D6257' },
+      { id: 'green-3', name: 'Green 3', hex: '#3F8863' },
+      { id: 'orange-2', name: 'Orange 2', hex: '#C56130' },
+      { id: 'grey', name: 'Grey', hex: '#414141' },
+      { id: 'black-4', name: 'Black 4', hex: '#3A3A3A' },
+      { id: 'red-2', name: 'Red 2', hex: '#BD4C4B' },
+      { id: 'mint-green', name: 'Mint Green', hex: '#94B6A0' },
+      { id: 'red-3', name: 'Red 3', hex: '#B24343' },
+      { id: 'red-4', name: 'Red 4', hex: '#BE4443' },
+      { id: 'navy-blue-2', name: 'Navy Blue 2', hex: '#4F4F5A' },
+    ],
+  },
+  'magnetic-halo': {
+    imgPrefix: '/assets/products/bracelet-magnetic-halo-',
+    colors: [
+      { id: 'chocolate', name: 'Chocolate', hex: '#464422' },
+      { id: 'orange', name: 'Orange', hex: '#D2610B' },
+      { id: 'chocolate-2', name: 'Chocolate 2', hex: '#3B3122' },
+      { id: 'burgundy', name: 'Burgundy', hex: '#5E1E2D' },
+      { id: 'brown', name: 'Brown', hex: '#71352E' },
+      { id: 'grey', name: 'Grey', hex: '#797A75' },
+      { id: 'teal', name: 'Teal', hex: '#298073' },
+      { id: 'silver', name: 'Silver', hex: '#C9C9C8' },
+      { id: 'chocolate-3', name: 'Chocolate 3', hex: '#3F1A36' },
+      { id: 'rust', name: 'Rust', hex: '#A46809' },
+      { id: 'navy', name: 'Navy', hex: '#1B386A' },
+      { id: 'silver-2', name: 'Silver 2', hex: '#CBC6AE' },
+      { id: 'silver-3', name: 'Silver 3', hex: '#C2C2C5' },
+      { id: 'crimson', name: 'Crimson', hex: '#9E171C' },
+      { id: 'crimson-2', name: 'Crimson 2', hex: '#990405' },
+      { id: 'beige', name: 'Beige', hex: '#A9A29B' },
+      { id: 'violet', name: 'Violet', hex: '#445699' },
+      { id: 'navy-2', name: 'Navy 2', hex: '#24265E' },
+      { id: 'olive', name: 'Olive', hex: '#76631A' },
+      { id: 'navy-3', name: 'Navy 3', hex: '#182C6C' },
+      { id: 'rust-2', name: 'Rust 2', hex: '#AA4519' },
+      { id: 'navy-4', name: 'Navy 4', hex: '#20384D' },
+      { id: 'olive-2', name: 'Olive 2', hex: '#6E6E6A' },
+      { id: 'crimson-3', name: 'Crimson 3', hex: '#AA2020' },
+      { id: 'charcoal', name: 'Charcoal', hex: '#5C5C45' },
+      { id: 'grey-2', name: 'Grey 2', hex: '#678981' },
+      { id: 'crimson-4', name: 'Crimson 4', hex: '#9D1116' },
+      { id: 'grey-3', name: 'Grey 3', hex: '#887A9E' },
+      { id: 'lime', name: 'Lime', hex: '#72D524' },
+      { id: 'chocolate-4', name: 'Chocolate 4', hex: '#3C1B22' },
+      { id: 'maroon', name: 'Maroon', hex: '#87152A' },
+      { id: 'royal-blue', name: 'Royal Blue', hex: '#162D7D' },
+      { id: 'charcoal-2', name: 'Charcoal 2', hex: '#4D4D5C' },
+      { id: 'plum', name: 'Plum', hex: '#726476' },
+      { id: 'brown-2', name: 'Brown 2', hex: '#5F3A1C' },
+      { id: 'maroon-2', name: 'Maroon 2', hex: '#7A0508' },
+      { id: 'tan', name: 'Tan', hex: '#8D7E67' },
+      { id: 'grey-4', name: 'Grey 4', hex: '#5D718F' },
+      { id: 'wine', name: 'Wine', hex: '#88333E' },
+      { id: 'navy-5', name: 'Navy 5', hex: '#27313F' },
+      { id: 'blue', name: 'Blue', hex: '#08639B' },
+      { id: 'olive-3', name: 'Olive 3', hex: '#7C785A' },
+      { id: 'royal-blue-2', name: 'Royal Blue 2', hex: '#331F84' },
+      { id: 'rose-gold', name: 'Rose Gold', hex: '#C58D95' },
+      { id: 'maroon-3', name: 'Maroon 3', hex: '#81361D' },
+      { id: 'charcoal-3', name: 'Charcoal 3', hex: '#595958' },
+      { id: 'brown-3', name: 'Brown 3', hex: '#494D20' },
+      { id: 'green', name: 'Green', hex: '#3F7B17' },
+      { id: 'olive-4', name: 'Olive 4', hex: '#85752A' },
+      { id: 'plum-2', name: 'Plum 2', hex: '#894E5B' },
+      { id: 'orange-2', name: 'Orange 2', hex: '#CD531D' },
+      { id: 'olive-5', name: 'Olive 5', hex: '#706540' },
+      { id: 'charcoal-4', name: 'Charcoal 4', hex: '#3C4A6B' },
+      { id: 'grey-5', name: 'Grey 5', hex: '#807876' },
+      { id: 'charcoal-5', name: 'Charcoal 5', hex: '#465A40' },
+      { id: 'charcoal-6', name: 'Charcoal 6', hex: '#5B5E5A' },
+      { id: 'crimson-5', name: 'Crimson 5', hex: '#8F0410' },
+      { id: 'teal-2', name: 'Teal 2', hex: '#138992' },
+      { id: 'plum-3', name: 'Plum 3', hex: '#955B62' },
+      { id: 'silver-4', name: 'Silver 4', hex: '#B1B3B6' },
+      { id: 'emerald', name: 'Emerald', hex: '#32775E' },
+      { id: 'rose-pink', name: 'Rose Pink', hex: '#D1778F' },
+      { id: 'navy-6', name: 'Navy 6', hex: '#212C49' },
+      { id: 'olive-6', name: 'Olive 6', hex: '#737063' },
+      { id: 'maroon-4', name: 'Maroon 4', hex: '#881319' },
+      { id: 'rust-3', name: 'Rust 3', hex: '#A35113' },
+      { id: 'violet-2', name: 'Violet 2', hex: '#5D3989' },
+    ],
+  },
+  'designer-rakhi': {
+    imgPrefix: '/assets/products/bracelet-designer-rakhi-',
+    colors: [
+      { id: 'blue', name: 'Blue', hex: '#1D50A9' },
+      { id: 'navy', name: 'Navy', hex: '#252865' },
+      { id: 'navy-2', name: 'Navy 2', hex: '#292D62' },
+      { id: 'navy-3', name: 'Navy 3', hex: '#311E4F' },
+      { id: 'charcoal', name: 'Charcoal', hex: '#54534B' },
+      { id: 'chocolate', name: 'Chocolate', hex: '#3F332E' },
+      { id: 'orange', name: 'Orange', hex: '#D36107' },
+      { id: 'rust', name: 'Rust', hex: '#976406' },
+      { id: 'grey', name: 'Grey', hex: '#837F74' },
+      { id: 'emerald', name: 'Emerald', hex: '#10572A' },
+      { id: 'rust-2', name: 'Rust 2', hex: '#913526' },
+      { id: 'brown', name: 'Brown', hex: '#5E2B21' },
+      { id: 'charcoal-2', name: 'Charcoal 2', hex: '#523545' },
+      { id: 'plum', name: 'Plum', hex: '#634B55' },
+      { id: 'charcoal-3', name: 'Charcoal 3', hex: '#465144' },
+      { id: 'tan', name: 'Tan', hex: '#9B785A' },
+      { id: 'silver', name: 'Silver', hex: '#C8C0B5' },
+      { id: 'silver-2', name: 'Silver 2', hex: '#C1BCB5' },
+      { id: 'grey-2', name: 'Grey 2', hex: '#908C8C' },
+      { id: 'silver-3', name: 'Silver 3', hex: '#C2C0BE' },
+      { id: 'burgundy', name: 'Burgundy', hex: '#512129' },
+      { id: 'chocolate-2', name: 'Chocolate 2', hex: '#481119' },
+      { id: 'grey-3', name: 'Grey 3', hex: '#94897F' },
+      { id: 'grey-4', name: 'Grey 4', hex: '#89756E' },
+      { id: 'sky-blue', name: 'Sky Blue', hex: '#77AFB7' },
+      { id: 'rose-pink', name: 'Rose Pink', hex: '#B97174' },
+      { id: 'pink', name: 'Pink', hex: '#D49CA3' },
+      { id: 'crimson', name: 'Crimson', hex: '#8E1346' },
+      { id: 'crimson-2', name: 'Crimson 2', hex: '#8D2229' },
+      { id: 'maroon', name: 'Maroon', hex: '#83151C' },
+      { id: 'maroon-2', name: 'Maroon 2', hex: '#820C24' },
+    ],
+  },
+  'alpha': {
+    imgPrefix: '/assets/products/bracelet-alpha-',
+    colors: [
+      { id: 'rust', name: 'Rust', hex: '#9A452D' },
+      { id: 'charcoal', name: 'Charcoal', hex: '#434073' },
+      { id: 'grey', name: 'Grey', hex: '#81ADA7' },
+      { id: 'rust-2', name: 'Rust 2', hex: '#A74433' },
+      { id: 'rust-3', name: 'Rust 3', hex: '#9E5D30' },
+      { id: 'hot-pink', name: 'Hot Pink', hex: '#DA3891' },
+      { id: 'wine', name: 'Wine', hex: '#743337' },
+      { id: 'beige', name: 'Beige', hex: '#A8A6A4' },
+      { id: 'rust-4', name: 'Rust 4', hex: '#AD3530' },
+      { id: 'olive', name: 'Olive', hex: '#846654' },
+      { id: 'brown', name: 'Brown', hex: '#79442C' },
+      { id: 'grey-2', name: 'Grey 2', hex: '#926583' },
+      { id: 'tan', name: 'Tan', hex: '#917951' },
+      { id: 'green', name: 'Green', hex: '#488C43' },
+      { id: 'brown-2', name: 'Brown 2', hex: '#784832' },
+      { id: 'purple', name: 'Purple', hex: '#77467D' },
+      { id: 'pink', name: 'Pink', hex: '#D09EB3' },
+      { id: 'charcoal-2', name: 'Charcoal 2', hex: '#533F56' },
+      { id: 'green-2', name: 'Green 2', hex: '#5C8D63' },
+      { id: 'sky-blue', name: 'Sky Blue', hex: '#5690B5' },
+      { id: 'pink-2', name: 'Pink 2', hex: '#C5939E' },
+      { id: 'grey-3', name: 'Grey 3', hex: '#94B7A4' },
+      { id: 'olive-2', name: 'Olive 2', hex: '#837352' },
+      { id: 'rust-5', name: 'Rust 5', hex: '#8B4F31' },
+      { id: 'wine-2', name: 'Wine 2', hex: '#803635' },
+      { id: 'olive-3', name: 'Olive 3', hex: '#8D5D38' },
+      { id: 'beige-2', name: 'Beige 2', hex: '#D2A7AB' },
+      { id: 'wine-3', name: 'Wine 3', hex: '#762B2A' },
+      { id: 'wine-4', name: 'Wine 4', hex: '#622837' },
+      { id: 'olive-4', name: 'Olive 4', hex: '#8F672D' },
+      { id: 'grey-4', name: 'Grey 4', hex: '#797674' },
+      { id: 'violet', name: 'Violet', hex: '#62498F' },
+      { id: 'plum', name: 'Plum', hex: '#864B75' },
+      { id: 'plum-2', name: 'Plum 2', hex: '#7E4944' },
+      { id: 'silver', name: 'Silver', hex: '#C8B9C4' },
+      { id: 'wine-5', name: 'Wine 5', hex: '#7D3133' },
+      { id: 'grey-5', name: 'Grey 5', hex: '#928B7D' },
+      { id: 'brown-3', name: 'Brown 3', hex: '#614E39' },
+      { id: 'brown-4', name: 'Brown 4', hex: '#62492A' },
+      { id: 'coral', name: 'Coral', hex: '#C86057' },
+      { id: 'olive-5', name: 'Olive 5', hex: '#926630' },
+      { id: 'silver-2', name: 'Silver 2', hex: '#ADCACE' },
+      { id: 'grey-6', name: 'Grey 6', hex: '#667191' },
+      { id: 'brown-5', name: 'Brown 5', hex: '#5F4B34' },
+      { id: 'grey-7', name: 'Grey 7', hex: '#797677' },
+      { id: 'plum-3', name: 'Plum 3', hex: '#873D46' },
+      { id: 'plum-4', name: 'Plum 4', hex: '#892557' },
+      { id: 'sky-blue-2', name: 'Sky Blue 2', hex: '#759BB3' },
+      { id: 'plum-5', name: 'Plum 5', hex: '#9F275F' },
+      { id: 'violet-2', name: 'Violet 2', hex: '#4D3F80' },
+      { id: 'navy', name: 'Navy', hex: '#39276A' },
+      { id: 'cyan', name: 'Cyan', hex: '#40A4DA' },
+      { id: 'black', name: 'Black', hex: '#242324' },
+      { id: 'maroon', name: 'Maroon', hex: '#872C2E' },
+      { id: 'plum-6', name: 'Plum 6', hex: '#802458' },
+      { id: 'brown-6', name: 'Brown 6', hex: '#70473E' },
+      { id: 'plum-7', name: 'Plum 7', hex: '#805F73' },
+      { id: 'teal', name: 'Teal', hex: '#1A6F86' },
+      { id: 'plum-8', name: 'Plum 8', hex: '#953E68' },
+      { id: 'silver-3', name: 'Silver 3', hex: '#B3BCB6' },
+      { id: 'brown-7', name: 'Brown 7', hex: '#745237' },
+      { id: 'plum-9', name: 'Plum 9', hex: '#803558' },
+      { id: 'brown-8', name: 'Brown 8', hex: '#7D4430' },
+      { id: 'cyan-2', name: 'Cyan 2', hex: '#2FACC7' },
+      { id: 'plum-10', name: 'Plum 10', hex: '#7A5F71' },
+      { id: 'olive-6', name: 'Olive 6', hex: '#7C5534' },
+      { id: 'olive-7', name: 'Olive 7', hex: '#8A5F57' },
+      { id: 'grey-8', name: 'Grey 8', hex: '#88969C' },
+      { id: 'silver-4', name: 'Silver 4', hex: '#C5C0B1' },
+      { id: 'rust-6', name: 'Rust 6', hex: '#BB434B' },
+      { id: 'pink-3', name: 'Pink 3', hex: '#DF96C8' },
+      { id: 'hot-pink-2', name: 'Hot Pink 2', hex: '#DE4496' },
+      { id: 'plum-11', name: 'Plum 11', hex: '#5C2D65' },
+      { id: 'grey-9', name: 'Grey 9', hex: '#858090' },
+      { id: 'silver-5', name: 'Silver 5', hex: '#B3CBBD' },
+      { id: 'emerald', name: 'Emerald', hex: '#1F7036' },
+      { id: 'silver-6', name: 'Silver 6', hex: '#94C0D4' },
+      { id: 'olive-8', name: 'Olive 8', hex: '#765836' },
+      { id: 'plum-12', name: 'Plum 12', hex: '#5E686E' },
+      { id: 'beige-3', name: 'Beige 3', hex: '#C9D7A2' },
+      { id: 'olive-9', name: 'Olive 9', hex: '#925D51' },
+      { id: 'silver-7', name: 'Silver 7', hex: '#BBBBC0' },
+      { id: 'rust-7', name: 'Rust 7', hex: '#88503A' },
+      { id: 'plum-13', name: 'Plum 13', hex: '#904C68' },
+    ],
+  },
 };
 const BRACELET_HERO = {
-  cartier: 'assets/products/bracelet-cartier-hero.jpeg',
-  rolex: 'assets/products/bracelet-rolex-hero.jpeg',
+  cartier: '/assets/products/bracelet-cartier-hero.jpeg',
+  rolex: '/assets/products/bracelet-rolex-hero.jpeg',
+  matrix: '/assets/products/bracelet-matrix-hero.jpeg?v=3',
+  obsidian: '/assets/products/bracelet-obsidian-hero.jpeg?v=3',
+  omega: '/assets/products/bracelet-omega-hero.jpeg?v=3',
+  'magnetic-halo': '/assets/products/bracelet-magnetic-halo-hero.jpeg?v=3',
+  'designer-rakhi': '/assets/products/bracelet-designer-rakhi-hero.jpeg?v=3',
+  crimson: '/assets/products/bracelet-crimson-hero.jpeg?v=3',
+  'gents-heavy': '/assets/products/bracelet-gents-heavy-hero.jpeg?v=3',
+  alpha: '/assets/products/bracelet-alpha-hero.jpeg?v=3',
 };
+// Resolve a bracelet grade to its colour set. Direct id match first; then a
+// normalised-name / token fallback, so a style still finds its colours even if
+// the backend grade id differs from the built-in key (e.g. "magnetic-halo-1").
+const BRACELET_STYLE_TOKENS = {
+  rolex: 'rolex', cartier: 'cartier', matrix: 'matrix', obsidian: 'obsidian',
+  omega: 'omega', crimson: 'crimson', halo: 'magnetic-halo', magnetic: 'magnetic-halo',
+  rakhi: 'designer-rakhi', gents: 'gents-heavy',
+};
+function braceletStyleFor(grade) {
+  if (!grade) return null;
+  if (BRACELET_BY_GRADE[grade.id]) return BRACELET_BY_GRADE[grade.id];
+  const n = String(grade.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  if (BRACELET_BY_GRADE[n]) return BRACELET_BY_GRADE[n];
+  const hay = (String(grade.id || '') + ' ' + String(grade.name || '')).toLowerCase();
+  for (const tok in BRACELET_STYLE_TOKENS) {
+    if (hay.indexOf(tok) !== -1 && BRACELET_BY_GRADE[BRACELET_STYLE_TOKENS[tok]]) return BRACELET_BY_GRADE[BRACELET_STYLE_TOKENS[tok]];
+  }
+  return null;
+}
+window.braceletStyleFor = braceletStyleFor;
 
 // ---- Admin overlays: shapes / colours added from the Sales App Admin panel ----
 // Stored in the browser; merged into the live catalog on load so both the

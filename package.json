@@ -15,7 +15,8 @@
     "migrate": "prisma migrate dev",
     "seed": "ts-node prisma/seed.ts",
     "set-password": "ts-node prisma/set-password.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --test -r ts-node/register/transpile-only tests/*.test.ts"
   },
   "prisma": {
     "seed": "ts-node prisma/seed.ts"

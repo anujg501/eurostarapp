@@ -18,6 +18,10 @@
 //  • Sundays: 1 paid Sunday per 6 days (full + short days + holidays; half
 //    days do not count), capped at the Sundays in the month. Present on every
 //    working day with no half day → all Sundays paid.
+//  • Working on a Sunday earns EXTRA pay on top of the Sunday rule:
+//    day rate × hours worked ÷ duty hours (at most 1 day). A single punch on a
+//    Sunday earns nothing extra (the hours cannot be known). Sunday work does
+//    not count towards the 6-day blocks.
 //  • Net is rounded to the rupee. Bank ≤ ₹25,000, the rest cash.
 //    Bank split: Stellar = 25% (rounded), Ganesh = the rest.
 // ---------------------------------------------------------------------------
@@ -75,6 +79,7 @@ export interface DayLine {
   lateTreatment?: 'none' | 'grace' | 'owner' | 'exempt' | 'free' | 'charged';
   earlyTreatment?: 'none' | 'grace' | 'exempt' | 'free' | 'charged';
   paidFraction: number; // share of a day's pay earned (0..1); Sundays filled in later
+  extraFraction?: number; // Sunday work: extra share of a day's pay
   workedMin?: number; // minutes paid for, on a short day
   dutyMin?: number;
 }
@@ -97,15 +102,17 @@ export interface PayrollResult {
     holidays: number;
     sundays: number;
     paidSundays: number;
+    sundaysWorked: number;
     freeLatesUsed: number;
     freeEarliesUsed: number;
     chargedLates: number;
     chargedEarlies: number;
   };
   fullAttendance: boolean;
-  paidDays: number; // in day-rate units
+  paidDays: number; // in day-rate units (incl. Sunday extra)
+  sundayExtra: number; // ₹ earned for working on Sundays (rounded)
   net: number;
-  deduction: number;
+  deduction: number; // salary − net, excluding the Sunday extra
   bank: number;
   ganesh: number;
   stellar: number;
@@ -146,7 +153,17 @@ export function computePayroll(input: PayrollInput): PayrollResult {
 
   for (const date of dates) {
     if (isSunday(date)) {
-      days.push({ date, kind: 'sunday', paidFraction: 0 });
+      const st = (input.punches[date] || []).map(toMin).sort((a, b) => a - b);
+      const span = st.length ? st[st.length - 1] - st[0] : 0;
+      const line: DayLine = { date, kind: 'sunday', paidFraction: 0 };
+      if (span >= r.singlePunchWindowMin) {
+        line.in = fmt(st[0]);
+        line.out = fmt(st[st.length - 1]);
+        line.workedMin = span;
+        line.dutyMin = dutyMin;
+        line.extraFraction = Math.min(1, span / dutyMin);
+      }
+      days.push(line);
       continue;
     }
     if (holidays.has(date)) {
@@ -233,7 +250,9 @@ export function computePayroll(input: PayrollInput): PayrollResult {
     }
   }
 
-  const paidDays = days.reduce((s, d) => s + d.paidFraction, 0);
+  const sundaysWorked = days.filter((d) => (d.extraFraction ?? 0) > 0).length;
+  const sundayExtraDays = days.reduce((s, d) => s + (d.extraFraction ?? 0), 0);
+  const paidDays = days.reduce((s, d) => s + d.paidFraction, 0) + sundayExtraDays;
   const net = Math.round(dayRate * paidDays);
   const bank = Math.min(net, r.bankCap);
   const stellar = Math.round(bank * r.stellarShare);
@@ -256,6 +275,7 @@ export function computePayroll(input: PayrollInput): PayrollResult {
       holidays: hol,
       sundays,
       paidSundays,
+      sundaysWorked,
       freeLatesUsed: freeLates,
       freeEarliesUsed: freeEarlies,
       chargedLates,
@@ -263,8 +283,9 @@ export function computePayroll(input: PayrollInput): PayrollResult {
     },
     fullAttendance,
     paidDays,
+    sundayExtra: Math.round(dayRate * sundayExtraDays),
     net,
-    deduction: e.salary - net,
+    deduction: Math.max(0, e.salary - (net - Math.round(dayRate * sundayExtraDays))),
     bank,
     ganesh: bank - stellar,
     stellar,

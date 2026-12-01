@@ -142,3 +142,15 @@ test('Diwali bonus rules', () => {
   assert.equal(diwaliBonus({ isNew: false, daysWorked: 305, lastSalary: 10000, averageSalary: 9333 }), 10000);
   assert.equal(diwaliBonus({ isNew: false, daysWorked: 250, lastSalary: 10000, averageSalary: 9333 }), 7778);
 });
+
+test('working on a Sunday earns extra pay for the hours worked', () => {
+  const r = computePayroll({
+    month: '2026-12', employee: emp({ salary: 31000 }),
+    punches: month('2026-12', { '2026-12-06': ['10:00', '19:00'], '2026-12-13': ['10:00', '14:30'], '2026-12-20': ['11:00'] }),
+  });
+  // full Sunday = +₹1,000; 4.5 h of 9 = +₹500; single punch = nothing
+  assert.equal(r.counts.sundaysWorked, 2);
+  assert.equal(r.sundayExtra, 1500);
+  assert.equal(r.net, 32500);
+  assert.equal(r.deduction, 0);
+});

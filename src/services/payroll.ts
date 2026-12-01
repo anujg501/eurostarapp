@@ -18,10 +18,10 @@
 //  • Sundays: 1 paid Sunday per 6 days (full + short days + holidays; half
 //    days do not count), capped at the Sundays in the month. Present on every
 //    working day with no half day → all Sundays paid.
-//  • Working on a Sunday earns EXTRA pay on top of the Sunday rule:
-//    day rate × hours worked ÷ duty hours (at most 1 day). A single punch on a
-//    Sunday earns nothing extra (the hours cannot be known). Sunday work does
-//    not count towards the 6-day blocks.
+//  • Working on a Sunday earns ONE FULL extra day's pay, whatever the hours,
+//    on top of the Sunday rule. Like any day, a single punch (forgot IN or
+//    OUT) counts as half: ½ day extra. Sunday work does not count towards
+//    the 6-day blocks.
 //  • Net is rounded to the rupee. Bank ≤ ₹25,000, the rest cash.
 //    Bank split: Stellar = 25% (rounded), Ganesh = the rest.
 // ---------------------------------------------------------------------------
@@ -156,12 +156,14 @@ export function computePayroll(input: PayrollInput): PayrollResult {
       const st = (input.punches[date] || []).map(toMin).sort((a, b) => a - b);
       const span = st.length ? st[st.length - 1] - st[0] : 0;
       const line: DayLine = { date, kind: 'sunday', paidFraction: 0 };
-      if (span >= r.singlePunchWindowMin) {
+      if (st.length) {
         line.in = fmt(st[0]);
-        line.out = fmt(st[st.length - 1]);
-        line.workedMin = span;
-        line.dutyMin = dutyMin;
-        line.extraFraction = Math.min(1, span / dutyMin);
+        if (span >= r.singlePunchWindowMin) {
+          line.out = fmt(st[st.length - 1]);
+          line.extraFraction = 1; // full day, whatever the hours
+        } else {
+          line.extraFraction = 0.5; // forgot IN or OUT
+        }
       }
       days.push(line);
       continue;

@@ -633,3 +633,58 @@ model Category {
 
   @@index([sortOrder])
 }
+
+// ---------------------------------------------------------------------------
+// HR — BIOMETRIC ATTENDANCE (eSSL / ZKTeco "ADMS" push protocol)
+// ---------------------------------------------------------------------------
+// The office attendance machine sends every punch to /iclock over the internet,
+// so no office PC is needed. The machine is identified by its serial number.
+// Only an approved machine's punches are stored, so a stranger who finds the
+// URL cannot inject fake attendance.
+
+model BioDevice {
+  id           String    @id @default(cuid())
+  sn           String    @unique // machine serial number
+  name         String? // e.g. "Office entrance"
+  approved     Boolean   @default(false)
+  attlogStamp  String? // last ATTLOG stamp the machine reported (resume point)
+  operlogStamp String? // last OPERLOG stamp (user list changes)
+  lastSeenAt   DateTime?
+  lastIp       String?
+  pushVer      String?
+  info         String? // raw INFO string the machine reports (model, firmware, counts)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
+
+// One fingerprint/face punch. `ts` is the machine's local clock (IST), kept as
+// the exact text it sent, plus `date` for fast per-day queries.
+model BioPunch {
+  id        String   @id @default(cuid())
+  deviceSn  String
+  pin       String // the person's User ID on the machine
+  ts        String // "YYYY-MM-DD HH:MM:SS", machine local time
+  date      String // "YYYY-MM-DD"
+  status    Int? // 0 check-in, 1 check-out, … (as keyed on the machine)
+  verify    Int? // 1 fingerprint, 15 face, …
+  raw       String?
+  createdAt DateTime @default(now())
+
+  @@unique([deviceSn, pin, ts])
+  @@index([date])
+  @@index([pin, date])
+}
+
+// The people enrolled on the machine (PIN → name), as the machine reports them.
+// Used to match machine IDs to the HR staff list.
+model BioUser {
+  id        String   @id @default(cuid())
+  deviceSn  String
+  pin       String
+  name      String?
+  privilege Int?
+  card      String?
+  updatedAt DateTime @updatedAt
+
+  @@unique([deviceSn, pin])
+}

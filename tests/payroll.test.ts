@@ -154,3 +154,29 @@ test('working on a Sunday earns a full extra day, whatever the hours', () => {
   assert.equal(r.net, 33500);
   assert.equal(r.deduction, 0);
 });
+
+test('a full Sunday worked counts towards the 6-day blocks', () => {
+  // 7 absences → 20 days present → 3 blocks; working Sun 6 Dec makes 21 → still 3;
+  // working two Sundays makes 22 → 3; use 6 absences (21 present) + 3 Sundays = 24 → 4.
+  const abs = ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-07'];
+  const p = month('2026-12', Object.fromEntries(abs.map((d) => [d, []])));
+  const base = computePayroll({ month: '2026-12', employee: emp({ salary: 31000 }), punches: p });
+  assert.equal(base.counts.paidSundays, 3); // 21 present
+  const worked = computePayroll({
+    month: '2026-12', employee: emp({ salary: 31000 }),
+    punches: { ...p, '2026-12-06': ['10:00', '19:00'], '2026-12-13': ['10:00', '19:00'], '2026-12-20': ['10:00', '19:00'] },
+  });
+  assert.equal(worked.counts.paidSundays, 4); // 21 + 3 Sundays = 24
+  assert.equal(worked.sundayExtra, 3000);
+  assert.equal(worked.net, 1000 * (21 + 4 + 3));
+});
+
+test('working on a holiday earns a full extra day', () => {
+  const r = computePayroll({
+    month: '2026-12', employee: emp({ salary: 31000 }), holidays: ['2026-12-25'],
+    punches: month('2026-12', { '2026-12-25': ['10:00', '13:00'] }),
+  });
+  assert.equal(r.counts.holidaysWorked, 1);
+  assert.equal(r.sundayExtra, 1000);
+  assert.equal(r.net, 32000);
+});

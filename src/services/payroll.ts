@@ -18,10 +18,11 @@
 //  • Sundays: 1 paid Sunday per 6 days (full + short days + holidays; half
 //    days do not count), capped at the Sundays in the month. Present on every
 //    working day with no half day → all Sundays paid.
-//  • Working on a Sunday earns ONE FULL extra day's pay, whatever the hours,
-//    on top of the Sunday rule. Like any day, a single punch (forgot IN or
-//    OUT) counts as half: ½ day extra. Sunday work does not count towards
-//    the 6-day blocks.
+//  • Working on a Sunday or a holiday earns ONE FULL extra day's pay,
+//    whatever the hours, on top of that day's normal pay. Like any day, a
+//    single punch (forgot IN or OUT) counts as half: ½ day extra.
+//    A full Sunday worked also counts as a day worked for the 6-day blocks
+//    (a holiday already counts, so working it does not count twice).
 //  • Net is rounded to the rupee. Bank ≤ ₹25,000, the rest cash.
 //    Bank split: Stellar = 25% (rounded), Ganesh = the rest.
 // ---------------------------------------------------------------------------
@@ -103,6 +104,7 @@ export interface PayrollResult {
     sundays: number;
     paidSundays: number;
     sundaysWorked: number;
+    holidaysWorked: number;
     freeLatesUsed: number;
     freeEarliesUsed: number;
     chargedLates: number;
@@ -110,7 +112,7 @@ export interface PayrollResult {
   };
   fullAttendance: boolean;
   paidDays: number; // in day-rate units (incl. Sunday extra)
-  sundayExtra: number; // ₹ earned for working on Sundays (rounded)
+  sundayExtra: number; // ₹ extra for working on Sundays and holidays (rounded)
   net: number;
   deduction: number; // salary − net, excluding the Sunday extra
   bank: number;
@@ -152,10 +154,12 @@ export function computePayroll(input: PayrollInput): PayrollResult {
   const days: DayLine[] = [];
 
   for (const date of dates) {
-    if (isSunday(date)) {
+    if (isSunday(date) || holidays.has(date)) {
       const st = (input.punches[date] || []).map(toMin).sort((a, b) => a - b);
       const span = st.length ? st[st.length - 1] - st[0] : 0;
-      const line: DayLine = { date, kind: 'sunday', paidFraction: 0 };
+      const line: DayLine = isSunday(date)
+        ? { date, kind: 'sunday', paidFraction: 0 }
+        : { date, kind: 'holiday', paidFraction: 1 };
       if (st.length) {
         line.in = fmt(st[0]);
         if (span >= r.singlePunchWindowMin) {
@@ -166,10 +170,6 @@ export function computePayroll(input: PayrollInput): PayrollResult {
         }
       }
       days.push(line);
-      continue;
-    }
-    if (holidays.has(date)) {
-      days.push({ date, kind: 'holiday', paidFraction: 1 });
       continue;
     }
     const times = (input.punches[date] || []).map(toMin).sort((a, b) => a - b);
@@ -241,7 +241,8 @@ export function computePayroll(input: PayrollInput): PayrollResult {
   const sundays = count('sunday');
   const workingDays = dates.length - sundays - hol;
   const fullAttendance = absent === 0 && half === 0;
-  const blocks = Math.floor((full + short + hol) / r.sundayBlockDays);
+  const fullSundaysWorked = days.filter((d) => d.kind === 'sunday' && d.extraFraction === 1).length;
+  const blocks = Math.floor((full + short + hol + fullSundaysWorked) / r.sundayBlockDays);
   const paidSundays = fullAttendance ? sundays : Math.min(sundays, blocks);
 
   let left = paidSundays;
@@ -252,7 +253,8 @@ export function computePayroll(input: PayrollInput): PayrollResult {
     }
   }
 
-  const sundaysWorked = days.filter((d) => (d.extraFraction ?? 0) > 0).length;
+  const sundaysWorked = days.filter((d) => d.kind === 'sunday' && (d.extraFraction ?? 0) > 0).length;
+  const holidaysWorked = days.filter((d) => d.kind === 'holiday' && (d.extraFraction ?? 0) > 0).length;
   const sundayExtraDays = days.reduce((s, d) => s + (d.extraFraction ?? 0), 0);
   const paidDays = days.reduce((s, d) => s + d.paidFraction, 0) + sundayExtraDays;
   const net = Math.round(dayRate * paidDays);
@@ -278,6 +280,7 @@ export function computePayroll(input: PayrollInput): PayrollResult {
       sundays,
       paidSundays,
       sundaysWorked,
+      holidaysWorked,
       freeLatesUsed: freeLates,
       freeEarliesUsed: freeEarlies,
       chargedLates,

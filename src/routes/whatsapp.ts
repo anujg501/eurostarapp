@@ -1,0 +1,585 @@
+import crypto from 'crypto';
+import { Router, Request } from 'express';
+import { z } from 'zod';
+import { prisma } from '../db';
+import { asyncHandler, ok, fail } from '../util/http';
+import { authenticate, requireRole } from '../auth/middleware';
+import { rulesText } from '../services/hrRules';
+import type { Lang } from '../services/payslip';
+
+// ---------------------------------------------------------------------------
+// HR on WhatsApp (Meta Cloud API).
+//
+//   GET/POST /whatsapp/webhook   Meta → us (verify + incoming messages)
+//   /hr/whatsapp/*               owner-only admin API
+//
+// The WhatsApp number is shared with other business use, so ONLY messages
+// from known staff and owner mobiles, on the configured phone number ID, are
+// handled. Everyone else is ignored and not stored.
+// ---------------------------------------------------------------------------
+
+const KEY = 'hr.whatsapp';
+interface Owner {
+  name: string;
+  mobile: string; // 10 digits
+  canInstruct: boolean; // may declare holidays
+}
+interface WaSettings {
+  phoneNumberId: string;
+  accessToken: string; // secret
+  appSecret: string; // secret (webhook signature)
+  verifyToken: string; // shared with Meta for the webhook handshake
+  graphVersion: string;
+  templateInvite: string; // e.g. hr_kyc_invite  — body: {{1}} = name
+  templateSlip: string; // e.g. hr_salary_ready — body: {{1}} = name, {{2}} = month
+  templateLang: string; // e.g. en
+  owners: Owner[];
+}
+const DEFAULTS: WaSettings = {
+  phoneNumberId: '',
+  accessToken: '',
+  appSecret: '',
+  verifyToken: '',
+  graphVersion: 'v23.0',
+  templateInvite: 'hr_kyc_invite',
+  templateSlip: 'hr_salary_ready',
+  templateLang: 'en',
+  owners: [],
+};
+
+export async function getWa(): Promise<WaSettings> {
+  const row = await prisma.setting.findUnique({ where: { key: KEY } });
+  let s: WaSettings = DEFAULTS;
+  try {
+    s = { ...DEFAULTS, ...(row ? JSON.parse(row.value) : {}) };
+  } catch {
+    /* defaults */
+  }
+  if (!s.verifyToken) {
+    s.verifyToken = crypto.randomBytes(16).toString('hex');
+    await saveWa(s);
+  }
+  return s;
+}
+async function saveWa(s: WaSettings) {
+  await prisma.setting.upsert({ where: { key: KEY }, create: { key: KEY, value: JSON.stringify(s) }, update: { value: JSON.stringify(s) } });
+}
+async function hrContact(): Promise<string> {
+  const row = await prisma.setting.findUnique({ where: { key: 'hr.settings' } });
+  try {
+    return (row && JSON.parse(row.value).contact) || '';
+  } catch {
+    return '';
+  }
+}
+
+export const mobile10 = (s: string | null | undefined) => {
+  const d = String(s || '').replace(/\D/g, '');
+  return d.length >= 10 ? d.slice(-10) : '';
+};
+
+// "Today" in India, whatever the server's clock zone.
+const istDate = (d = new Date()) => new Date(d.getTime() + 330 * 60000).toISOString().slice(0, 10);
+
+// --- Graph API ---------------------------------------------------------------
+async function graph(s: WaSettings, path: string, init?: RequestInit) {
+  // WA_GRAPH_BASE lets tests point at a local stand-in for Meta.
+  const r = await fetch(`${process.env.WA_GRAPH_BASE || 'https://graph.facebook.com'}/${s.graphVersion}/${path}`, {
+    ...init,
+    headers: { authorization: `Bearer ${s.accessToken}`, 'content-type': 'application/json', ...(init?.headers || {}) },
+  });
+  const j: any = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j?.error?.message || `WhatsApp error ${r.status}`);
+  return j;
+}
+
+async function logOut(phone: string, kind: string, body: string, who: string | null, employeeId: string | null, res: { id?: string; error?: string }) {
+  await prisma.hrWaMessage.create({
+    data: { direction: 'out', phone, kind, body: body.slice(0, 4000), who, employeeId, waId: res.id ?? null, status: res.error ? 'failed' : 'sent', error: res.error ?? null },
+  });
+}
+
+export async function sendText(phone: string, body: string, who: string | null = null, employeeId: string | null = null) {
+  const s = await getWa();
+  try {
+    const j = await graph(s, `${s.phoneNumberId}/messages`, {
+      method: 'POST',
+      body: JSON.stringify({ messaging_product: 'whatsapp', to: `91${phone}`, type: 'text', text: { body, preview_url: false } }),
+    });
+    await logOut(phone, 'text', body, who, employeeId, { id: j?.messages?.[0]?.id });
+    return true;
+  } catch (e) {
+    await logOut(phone, 'text', body, who, employeeId, { error: (e as Error).message });
+    return false;
+  }
+}
+
+async function sendTemplate(phone: string, name: string, params: string[], who: string | null, employeeId: string | null) {
+  const s = await getWa();
+  const label = `[template ${name}] ${params.join(' | ')}`;
+  try {
+    const j = await graph(s, `${s.phoneNumberId}/messages`, {
+      method: 'POST',
+      body: JSON.stringify({
+        messaging_product: 'whatsapp',
+        to: `91${phone}`,
+        type: 'template',
+        template: {
+          name,
+          language: { code: s.templateLang },
+          components: [{ type: 'body', parameters: params.map((text) => ({ type: 'text', text })) }],
+        },
+      }),
+    });
+    await logOut(phone, 'template', label, who, employeeId, { id: j?.messages?.[0]?.id });
+    return { ok: true as const };
+  } catch (e) {
+    await logOut(phone, 'template', label, who, employeeId, { error: (e as Error).message });
+    return { ok: false as const, error: (e as Error).message };
+  }
+}
+
+async function downloadMedia(s: WaSettings, mediaId: string): Promise<{ data: Buffer; mime: string }> {
+  const meta = await graph(s, mediaId);
+  const r = await fetch(meta.url, { headers: { authorization: `Bearer ${s.accessToken}` } });
+  if (!r.ok) throw new Error(`Media download failed (${r.status})`);
+  const buf = Buffer.from(await r.arrayBuffer());
+  if (buf.length > 12 * 1024 * 1024) throw new Error('File too large');
+  return { data: buf, mime: meta.mime_type || r.headers.get('content-type') || 'application/octet-stream' };
+}
+
+// --- Messages shown to staff -----------------------------------------------------
+const LANG_MENU =
+  'Eurostar HR 👋\nPlease choose your language / भाषा चुनें / भाषा निवडा:\n\n1 – English\n2 – हिंदी\n3 – मराठी\n\nReply 1, 2 or 3.';
+
+const P: Record<Lang, Record<string, string>> = {
+  en: {
+    selfie: 'Step 1 of 4: please send a *photo of yourself* (a selfie is fine).',
+    id: 'Step 2 of 4: please send a photo of your *Aadhaar card* or *PAN card*.',
+    cheque: 'Step 3 of 4: please send a photo of a *cheque* or your *passbook first page* (we read your bank details from it).',
+    photoNeeded: 'Please send it as a *photo*.',
+    rules: 'Step 4 of 4: please read the rules below and reply *I ACCEPT*.',
+    acceptNeeded: 'Please reply *I ACCEPT* to accept the rules.',
+    done: '✅ Thank you! Your registration is complete. HR will check your documents.',
+    after: 'Thank you. For any salary question please call Anuj sir',
+  },
+  hi: {
+    selfie: 'स्टेप 1/4: कृपया अपनी *फ़ोटो* भेजें (सेल्फ़ी चलेगी)।',
+    id: 'स्टेप 2/4: कृपया अपने *आधार कार्ड* या *पैन कार्ड* की फ़ोटो भेजें।',
+    cheque: 'स्टेप 3/4: कृपया *चेक* या *पासबुक के पहले पेज* की फ़ोटो भेजें (बैंक डिटेल उसी से ली जाएगी)।',
+    photoNeeded: 'कृपया इसे *फ़ोटो* के रूप में भेजें।',
+    rules: 'स्टेप 4/4: कृपया नीचे दिए नियम पढ़ें और *I ACCEPT* लिखकर जवाब दें।',
+    acceptNeeded: 'नियम मानने के लिए कृपया *I ACCEPT* लिखें।',
+    done: '✅ धन्यवाद! आपका रजिस्ट्रेशन पूरा हुआ। HR आपके डॉक्यूमेंट चेक करेगा।',
+    after: 'धन्यवाद। सैलरी से जुड़े सवाल के लिए अनुज सर को कॉल करें',
+  },
+  mr: {
+    selfie: 'स्टेप 1/4: कृपया तुमचा *फोटो* पाठवा (सेल्फी चालेल).',
+    id: 'स्टेप 2/4: कृपया तुमच्या *आधार कार्ड* किंवा *पॅन कार्ड*चा फोटो पाठवा.',
+    cheque: 'स्टेप 3/4: कृपया *चेक* किंवा *पासबुकच्या पहिल्या पानाचा* फोटो पाठवा (बँक तपशील त्यातून घेतला जाईल).',
+    photoNeeded: 'कृपया हे *फोटो* म्हणून पाठवा.',
+    rules: 'स्टेप 4/4: कृपया खालील नियम वाचा आणि *I ACCEPT* असे उत्तर द्या.',
+    acceptNeeded: 'नियम स्वीकारण्यासाठी कृपया *I ACCEPT* असे लिहा.',
+    done: '✅ धन्यवाद! तुमची नोंदणी पूर्ण झाली. HR तुमची कागदपत्रे तपासेल.',
+    after: 'धन्यवाद. पगाराबद्दल काही प्रश्न असल्यास अनुज सरांना कॉल करा',
+  },
+};
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+// "18 dec", "dec 18", "18/12", "18-12-2026", "today", "tomorrow" → YYYY-MM-DD (IST)
+export function parseDay(text: string, now = new Date()): string | null {
+  const t = text.toLowerCase();
+  const today = istDate(now);
+  if (/\btoday\b|\baaj\b|आज/.test(t)) return today;
+  if (/\btomorrow\b|\bkal\b|उद्या|कल/.test(t)) return istDate(new Date(now.getTime() + 864e5));
+  let d: number | null = null;
+  let m: number | null = null;
+  let y: number | null = null;
+  let mm = /(\d{1,2})\s*(?:st|nd|rd|th)?\s*([a-z]{3})[a-z]*(?:\s+(\d{4}))?/.exec(t) || null;
+  if (mm && MONTHS.includes(mm[2])) {
+    d = +mm[1];
+    m = MONTHS.indexOf(mm[2]) + 1;
+    y = mm[3] ? +mm[3] : null;
+  } else {
+    mm = /([a-z]{3})[a-z]*\s+(\d{1,2})(?:\s+(\d{4}))?/.exec(t);
+    if (mm && MONTHS.includes(mm[1])) {
+      d = +mm[2];
+      m = MONTHS.indexOf(mm[1]) + 1;
+      y = mm[3] ? +mm[3] : null;
+    } else {
+      mm = /(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{2,4}))?/.exec(t);
+      if (mm) {
+        d = +mm[1];
+        m = +mm[2];
+        y = mm[3] ? (mm[3].length === 2 ? 2000 + +mm[3] : +mm[3]) : null;
+      }
+    }
+  }
+  if (!d || !m || m > 12 || d > 31) return null;
+  if (!y) {
+    y = +today.slice(0, 4);
+    const cand = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    // A date more than two months in the past means next year (e.g. "2 jan" said in December).
+    if (cand < istDate(new Date(now.getTime() - 60 * 864e5))) y++;
+  }
+  const out = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  return isNaN(new Date(`${out}T00:00:00Z`).getTime()) ? null : out;
+}
+
+const prettyDate = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+
+// --- Incoming message handling ---------------------------------------------------
+interface InMsg {
+  from: string; // 10 digits
+  id: string;
+  type: string;
+  text: string;
+  mediaId?: string;
+  mime?: string;
+}
+
+async function handleOwner(owner: Owner, m: InMsg) {
+  const t = m.text.toLowerCase();
+  if (owner.canInstruct && /holiday|छुट्टी|सुट्टी/.test(t)) {
+    const date = parseDay(t);
+    if (!date) return sendText(m.from, 'Please include the date, e.g. "18 Dec holiday" or "holiday tomorrow".', owner.name);
+    if (/\b(cancel|no|remove)\b/.test(t)) {
+      await prisma.hrHoliday.delete({ where: { date } }).catch(() => null);
+      return sendText(m.from, `✅ Holiday removed: ${prettyDate(date)}.`, owner.name);
+    }
+    await prisma.hrHoliday.upsert({ where: { date }, create: { date, name: `Declared by ${owner.name}` }, update: {} });
+    return sendText(m.from, `✅ Holiday added: ${prettyDate(date)}. It is paid for everyone.`, owner.name);
+  }
+  if (/\blate\b|लेट|उशीर/.test(t)) {
+    const date = parseDay(t) || istDate();
+    await prisma.hrOwnerLateDay.upsert({ where: { date }, create: { date, owner: owner.name }, update: { owner: owner.name } });
+    return sendText(m.from, `✅ Noted: ${prettyDate(date)} is an owner-late day. Nobody's late arrival is cut that day.`, owner.name);
+  }
+  return sendText(
+    m.from,
+    owner.canInstruct
+      ? 'Eurostar HR commands:\n• "late today"\n• "18 Dec holiday"\n• "cancel holiday 18 Dec"'
+      : 'Eurostar HR: send "late today" when you are late, so staff are not cut for coming late.',
+    owner.name
+  );
+}
+
+async function saveDoc(s: WaSettings, employeeId: string, kind: string, m: InMsg) {
+  const f = await downloadMedia(s, m.mediaId!);
+  const doc = await prisma.hrDocument.create({ data: { employeeId, kind, mime: f.mime, data: f.data } });
+  return doc.id;
+}
+
+async function handleStaff(emp: { id: string; name: string; dutyIn: string; dutyOut: string; language: string }, m: InMsg) {
+  const s = await getWa();
+  const contact = await hrContact();
+
+  // A salary slip waiting for this person's reply goes first.
+  const pending = await prisma.hrSlipDelivery.findFirst({ where: { employeeId: emp.id, sentAt: null, invitedAt: { not: null } }, orderBy: { month: 'desc' } });
+  if (pending) {
+    if (await sendText(m.from, pending.text, emp.name, emp.id)) {
+      await prisma.hrSlipDelivery.update({ where: { id: pending.id }, data: { sentAt: new Date() } });
+    }
+    return;
+  }
+
+  const kyc = await prisma.hrKyc.upsert({ where: { employeeId: emp.id }, create: { employeeId: emp.id }, update: {} });
+  const lang = ((kyc.language || emp.language || 'en') as Lang) in P ? ((kyc.language || emp.language || 'en') as Lang) : 'en';
+  const p = P[lang];
+  const isPhoto = (m.type === 'image' || m.type === 'document') && !!m.mediaId;
+
+  switch (kyc.step) {
+    case 'lang': {
+      const t = m.text.trim().toLowerCase();
+      const pick: Lang | null = /^1\b|english/.test(t) ? 'en' : /^2\b|hindi|हिंदी/.test(t) ? 'hi' : /^3\b|marathi|मराठी/.test(t) ? 'mr' : null;
+      if (!pick) return sendText(m.from, LANG_MENU, emp.name, emp.id);
+      await prisma.hrKyc.update({ where: { employeeId: emp.id }, data: { language: pick, step: 'selfie' } });
+      await prisma.hrEmployee.update({ where: { id: emp.id }, data: { language: pick } });
+      return sendText(m.from, P[pick].selfie, emp.name, emp.id);
+    }
+    case 'selfie':
+    case 'id':
+    case 'cheque': {
+      if (!isPhoto) return sendText(m.from, `${p.photoNeeded}\n\n${p[kyc.step]}`, emp.name, emp.id);
+      const docId = await saveDoc(s, emp.id, kyc.step, m);
+      const next = kyc.step === 'selfie' ? 'id' : kyc.step === 'id' ? 'cheque' : 'rules';
+      await prisma.hrKyc.update({
+        where: { employeeId: emp.id },
+        data: { step: next, ...(kyc.step === 'selfie' ? { selfieDocId: docId } : kyc.step === 'id' ? { idDocId: docId } : { chequeDocId: docId }) },
+      });
+      if (next === 'rules') {
+        await sendText(m.from, p.rules, emp.name, emp.id);
+        return sendText(m.from, rulesText(lang, emp.dutyIn, emp.dutyOut, contact), emp.name, emp.id);
+      }
+      return sendText(m.from, p[next], emp.name, emp.id);
+    }
+    case 'rules': {
+      if (!/\b(i\s*)?accept(ed)?\b/i.test(m.text)) return sendText(m.from, p.acceptNeeded, emp.name, emp.id);
+      await prisma.hrKyc.update({
+        where: { employeeId: emp.id },
+        data: { step: 'done', rulesAcceptedAt: new Date(), rulesText: rulesText(lang, emp.dutyIn, emp.dutyOut, contact) },
+      });
+      return sendText(m.from, p.done, emp.name, emp.id);
+    }
+    default:
+      return sendText(m.from, `${p.after}${contact ? `: ${contact}` : '.'}`, emp.name, emp.id);
+  }
+}
+
+function verifySignature(req: Request, appSecret: string): boolean {
+  const sig = String(req.headers['x-hub-signature-256'] || '');
+  const raw = (req as Request & { rawBody?: Buffer }).rawBody;
+  if (!appSecret || !sig.startsWith('sha256=') || !raw) return false;
+  const expected = crypto.createHmac('sha256', appSecret).update(raw).digest('hex');
+  const a = Buffer.from(sig.slice(7), 'hex');
+  const b = Buffer.from(expected, 'hex');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+export const whatsappWebhookRouter = Router();
+
+// Meta's one-time handshake when the webhook URL is saved.
+whatsappWebhookRouter.get(
+  '/webhook',
+  asyncHandler(async (req, res) => {
+    const s = await getWa();
+    if (req.query['hub.mode'] === 'subscribe' && req.query['hub.verify_token'] === s.verifyToken) {
+      return res.status(200).type('text/plain').send(String(req.query['hub.challenge'] ?? ''));
+    }
+    return res.sendStatus(403);
+  })
+);
+
+whatsappWebhookRouter.post(
+  '/webhook',
+  asyncHandler(async (req, res) => {
+    const s = await getWa();
+    if (!verifySignature(req, s.appSecret)) return res.sendStatus(401);
+    res.sendStatus(200); // acknowledge at once; Meta retries slow replies
+
+    const owners = new Map(s.owners.map((o) => [mobile10(o.mobile), o]));
+    for (const entry of req.body?.entry ?? []) {
+      for (const ch of entry?.changes ?? []) {
+        const v = ch?.value ?? {};
+        // The business account has other numbers: handle only the HR one.
+        if (String(v?.metadata?.phone_number_id ?? '') !== s.phoneNumberId) continue;
+
+        for (const st of v.statuses ?? []) {
+          if (st?.id) await prisma.hrWaMessage.updateMany({ where: { waId: st.id }, data: { status: st.status, error: st.errors?.[0]?.title ?? undefined } }).catch(() => null);
+        }
+        for (const raw of v.messages ?? []) {
+          const from = mobile10(raw.from);
+          const m: InMsg = {
+            from,
+            id: raw.id,
+            type: raw.type,
+            text: raw.text?.body ?? raw.button?.text ?? raw.interactive?.button_reply?.title ?? raw.image?.caption ?? raw.document?.caption ?? '',
+            mediaId: raw.image?.id ?? raw.document?.id,
+            mime: raw.image?.mime_type ?? raw.document?.mime_type,
+          };
+          const owner = owners.get(from);
+          const emp = owner ? null : await prisma.hrEmployee.findFirst({ where: { active: true, mobile: { endsWith: from } } });
+          if (!owner && !emp) continue; // not staff/owner → not ours, not stored
+          try {
+            await prisma.hrWaMessage.create({
+              data: {
+                direction: 'in',
+                phone: from,
+                employeeId: emp?.id ?? null,
+                who: owner?.name ?? emp?.name ?? null,
+                kind: m.mediaId ? m.type : m.type === 'text' ? 'text' : 'other',
+                body: m.text.slice(0, 4000) || (m.mediaId ? `[${m.type}]` : `[${m.type}]`),
+                waId: m.id,
+              },
+            });
+            if (owner) await handleOwner(owner, m);
+            else if (emp) await handleStaff(emp, m);
+          } catch (e) {
+            console.error('[whatsapp] handling failed', (e as Error).message);
+          }
+        }
+      }
+    }
+  })
+);
+
+// --- Owner-only admin API ----------------------------------------------------------
+export const hrWhatsappRouter = Router();
+hrWhatsappRouter.use(authenticate, requireRole('admin'));
+
+const publicView = (s: WaSettings) => ({
+  phoneNumberId: s.phoneNumberId,
+  hasAccessToken: !!s.accessToken,
+  hasAppSecret: !!s.appSecret,
+  verifyToken: s.verifyToken,
+  graphVersion: s.graphVersion,
+  templateInvite: s.templateInvite,
+  templateSlip: s.templateSlip,
+  templateLang: s.templateLang,
+  owners: s.owners,
+});
+
+hrWhatsappRouter.get('/settings', asyncHandler(async (_req, res) => ok(res, publicView(await getWa()))));
+
+hrWhatsappRouter.put(
+  '/settings',
+  asyncHandler(async (req, res) => {
+    const p = z
+      .object({
+        phoneNumberId: z.string().regex(/^\d*$/).optional(),
+        accessToken: z.string().max(2000).optional(), // blank = keep
+        appSecret: z.string().max(200).optional(), // blank = keep
+        graphVersion: z.string().regex(/^v\d+\.\d+$/).optional(),
+        templateInvite: z.string().max(60).optional(),
+        templateSlip: z.string().max(60).optional(),
+        templateLang: z.string().max(10).optional(),
+        owners: z
+          .array(z.object({ name: z.string().min(1).max(40), mobile: z.string(), canInstruct: z.boolean() }))
+          .max(20)
+          .optional(),
+      })
+      .safeParse(req.body);
+    if (!p.success) return fail(res, 400, `${p.error.issues[0].path.join('.')}: ${p.error.issues[0].message}`);
+    const cur = await getWa();
+    const { accessToken, appSecret, owners, ...rest } = p.data;
+    const next: WaSettings = {
+      ...cur,
+      ...rest,
+      ...(accessToken ? { accessToken: accessToken.trim() } : {}),
+      ...(appSecret ? { appSecret: appSecret.trim() } : {}),
+      ...(owners ? { owners: owners.map((o) => ({ ...o, mobile: mobile10(o.mobile) })).filter((o) => o.mobile) } : {}),
+    };
+    await saveWa(next);
+    return ok(res, publicView(next));
+  })
+);
+
+hrWhatsappRouter.get(
+  '/messages',
+  asyncHandler(async (_req, res) => ok(res, await prisma.hrWaMessage.findMany({ orderBy: { createdAt: 'desc' }, take: 300 })))
+);
+
+// Invite staff to start KYC (template, because they have not written to us yet).
+hrWhatsappRouter.post(
+  '/invite',
+  asyncHandler(async (req, res) => {
+    const ids = z.array(z.string()).max(200).safeParse(req.body?.employeeIds);
+    if (!ids.success) return fail(res, 400, 'employeeIds must be a list');
+    const s = await getWa();
+    if (!s.phoneNumberId || !s.accessToken) return fail(res, 400, 'Connect WhatsApp in HR → WhatsApp settings first');
+    const emps = await prisma.hrEmployee.findMany({ where: { id: { in: ids.data }, active: true } });
+    const results = [];
+    for (const e of emps) {
+      const phone = mobile10(e.mobile);
+      if (!phone) {
+        results.push({ name: e.name, ok: false, error: 'no mobile number' });
+        continue;
+      }
+      await prisma.hrKyc.upsert({ where: { employeeId: e.id }, create: { employeeId: e.id }, update: {} });
+      const r = await sendTemplate(phone, s.templateInvite, [e.name.split(' ')[0]], e.name, e.id);
+      results.push({ name: e.name, ...r });
+    }
+    return ok(res, results);
+  })
+);
+
+// KYC status for everyone.
+hrWhatsappRouter.get(
+  '/kyc',
+  asyncHandler(async (_req, res) => {
+    const [emps, kyc] = await Promise.all([
+      prisma.hrEmployee.findMany({ where: { active: true }, orderBy: { code: 'asc' } }),
+      prisma.hrKyc.findMany(),
+    ]);
+    const by = new Map(kyc.map((k) => [k.employeeId, k]));
+    return ok(
+      res,
+      emps.map((e) => {
+        const k = by.get(e.id);
+        return {
+          employeeId: e.id,
+          code: e.code,
+          name: e.name,
+          mobile: e.mobile,
+          bankHolder: e.bankHolder,
+          bankAccount: e.bankAccount,
+          ifsc: e.ifsc,
+          step: k?.step ?? 'not started',
+          language: k?.language ?? null,
+          selfieDocId: k?.selfieDocId ?? null,
+          idDocId: k?.idDocId ?? null,
+          chequeDocId: k?.chequeDocId ?? null,
+          rulesAcceptedAt: k?.rulesAcceptedAt ?? null,
+          verifiedAt: k?.verifiedAt ?? null,
+        };
+      })
+    );
+  })
+);
+
+hrWhatsappRouter.get(
+  '/doc/:id',
+  asyncHandler(async (req, res) => {
+    const d = await prisma.hrDocument.findUnique({ where: { id: req.params.id } });
+    if (!d) return fail(res, 404, 'Not found');
+    res.setHeader('Content-Type', d.mime);
+    res.setHeader('Cache-Control', 'private, no-store');
+    return res.send(Buffer.from(d.data));
+  })
+);
+
+hrWhatsappRouter.post(
+  '/kyc/:employeeId/verify',
+  asyncHandler(async (req, res) => {
+    const k = await prisma.hrKyc.update({ where: { employeeId: req.params.employeeId }, data: { verifiedAt: req.body?.verified === false ? null : new Date() } }).catch(() => null);
+    return k ? ok(res, k) : fail(res, 404, 'No KYC record');
+  })
+);
+
+// Restart someone's KYC (e.g. a blurred photo).
+hrWhatsappRouter.post(
+  '/kyc/:employeeId/restart',
+  asyncHandler(async (req, res) => {
+    await prisma.hrKyc.upsert({
+      where: { employeeId: req.params.employeeId },
+      create: { employeeId: req.params.employeeId },
+      update: { step: 'selfie', verifiedAt: null },
+    });
+    return ok(res, { ok: true });
+  })
+);
+
+// Send the month's salary slips: a template invites each person, and their
+// reply (any message) delivers the full slip.
+export async function queueSlips(month: string, slips: { employeeId: string; text: string }[]) {
+  const s = await getWa();
+  if (!s.phoneNumberId || !s.accessToken) throw new Error('Connect WhatsApp in HR → WhatsApp settings first');
+  const [y, mo] = month.split('-').map(Number);
+  const monthLabel = new Date(Date.UTC(y, mo - 1, 1)).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const results = [];
+  for (const sl of slips) {
+    const e = await prisma.hrEmployee.findUnique({ where: { id: sl.employeeId } });
+    const phone = mobile10(e?.mobile);
+    if (!e || !phone) {
+      results.push({ name: e?.name ?? sl.employeeId, ok: false, error: 'no mobile number' });
+      continue;
+    }
+    await prisma.hrSlipDelivery.upsert({
+      where: { month_employeeId: { month, employeeId: e.id } },
+      create: { month, employeeId: e.id, text: sl.text },
+      update: { text: sl.text, sentAt: null },
+    });
+    const r = await sendTemplate(phone, s.templateSlip, [e.name.split(' ')[0], monthLabel], e.name, e.id);
+    if (r.ok) await prisma.hrSlipDelivery.update({ where: { month_employeeId: { month, employeeId: e.id } }, data: { invitedAt: new Date() } });
+    results.push({ name: e.name, ...r });
+  }
+  return results;
+}
+
+hrWhatsappRouter.get(
+  '/slips/:month',
+  asyncHandler(async (req, res) => {
+    const rows = await prisma.hrSlipDelivery.findMany({ where: { month: req.params.month } });
+    return ok(res, rows.map((r) => ({ employeeId: r.employeeId, invitedAt: r.invitedAt, sentAt: r.sentAt })));
+  })
+);

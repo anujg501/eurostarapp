@@ -49,7 +49,7 @@ const T = {
     total: 'TOTAL SALARY',
     bank: 'By bank',
     cash: 'In cash',
-    ask: (n: string) => `Any question? Call Anuj sir: ${n}`,
+    ask: (n: string) => `Any question? Call Anuj sir${n ? `: ${n}` : ''}`,
     noReply: 'If we do not hear from you, this calculation is taken as correct.',
   },
   hi: {
@@ -75,7 +75,7 @@ const T = {
     total: 'कुल सैलरी',
     bank: 'बैंक से',
     cash: 'नकद',
-    ask: (n: string) => `कोई सवाल? अनुज सर को कॉल करें: ${n}`,
+    ask: (n: string) => `कोई सवाल? अनुज सर को कॉल करें${n ? `: ${n}` : ''}`,
     noReply: 'अगर आपका जवाब नहीं आता, तो यह हिसाब सही माना जाएगा।',
   },
   mr: {
@@ -101,12 +101,12 @@ const T = {
     total: 'एकूण पगार',
     bank: 'बँकेतून',
     cash: 'रोख',
-    ask: (n: string) => `काही प्रश्न? अनुज सरांना कॉल करा: ${n}`,
+    ask: (n: string) => `काही प्रश्न? अनुज सरांना कॉल करा${n ? `: ${n}` : ''}`,
     noReply: 'तुमचे उत्तर न आल्यास, हा हिशोब बरोबर मानला जाईल.',
   },
 };
 
-export function buildPayslip(r: PayrollResult, lang: Lang = 'en', contact = '77100 65480'): string {
+export function buildPayslip(r: PayrollResult, lang: Lang = 'en', contact = ''): string {
   const t = T[lang] || T.en;
   const out: string[] = [];
   out.push(`*${t.title}: ${monthName(r.month, lang)}*`);

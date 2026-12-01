@@ -753,3 +753,66 @@ model HrPayrollRun {
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
 }
+
+// ---------------------------------------------------------------------------
+// HR — WHATSAPP (KYC, rules acceptance, salary slips, owner commands)
+// ---------------------------------------------------------------------------
+
+// One row per staff member: where they are in the WhatsApp onboarding.
+model HrKyc {
+  employeeId      String    @id
+  step            String    @default("lang") // lang | selfie | id | cheque | rules | done
+  language        String? // en | hi | mr
+  selfieDocId     String?
+  idDocId         String?
+  chequeDocId     String?
+  rulesAcceptedAt DateTime?
+  rulesText       String? // exact text they accepted
+  verifiedAt      DateTime? // admin checked documents + bank details
+  updatedAt       DateTime  @updatedAt
+  createdAt       DateTime  @default(now())
+}
+
+// KYC photos/documents. Stored in the private database, never a public URL.
+model HrDocument {
+  id         String   @id @default(cuid())
+  employeeId String
+  kind       String // selfie | id | cheque
+  mime       String
+  data       Bytes
+  createdAt  DateTime @default(now())
+
+  @@index([employeeId])
+}
+
+// Every WhatsApp message in or out, for the admin log and audit.
+model HrWaMessage {
+  id         String   @id @default(cuid())
+  direction  String // in | out
+  phone      String // 10-digit Indian mobile
+  employeeId String?
+  who        String? // staff name / owner name
+  kind       String // text | image | document | template | other
+  body       String?
+  waId       String? // WhatsApp message id
+  status     String? // sent | failed | …
+  error      String?
+  createdAt  DateTime @default(now())
+
+  @@index([phone, createdAt])
+  @@index([createdAt])
+}
+
+// A salary slip waiting to be delivered: the template invites the person,
+// and the full slip is sent when they reply (WhatsApp's 24-hour rule).
+model HrSlipDelivery {
+  id         String    @id @default(cuid())
+  month      String
+  employeeId String
+  text       String
+  invitedAt  DateTime?
+  sentAt     DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@unique([month, employeeId])
+}

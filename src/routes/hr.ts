@@ -6,6 +6,7 @@ import { authenticate, requireRole, AuthedRequest } from '../auth/middleware';
 import { computePayroll, daysOfMonth, PayrollResult } from '../services/payroll';
 import { buildIciciFile } from '../services/iciciBulk';
 import { buildPayslip, Lang } from '../services/payslip';
+import { queueSlips } from './whatsapp';
 
 // ---------------------------------------------------------------------------
 // HR: staff, holidays, owner-late days, attendance, monthly payroll.
@@ -24,7 +25,7 @@ interface HrSettings {
   stellarAccount: string;
   contact: string; // number staff call with questions
 }
-const DEFAULT_SETTINGS: HrSettings = { ganeshAccount: '', stellarAccount: '', contact: '77100 65480' };
+const DEFAULT_SETTINGS: HrSettings = { ganeshAccount: '', stellarAccount: '', contact: '' };
 
 async function getSettings(): Promise<HrSettings> {
   const row = await prisma.setting.findUnique({ where: { key: SETTINGS_KEY } });
@@ -487,5 +488,28 @@ hrRouter.get(
         return { code: l.code, name: l.name, mobile: l.mobile, lang, text: buildPayslip(l, lang, s.contact) };
       })
     );
+  })
+);
+
+// Send the month's slips on WhatsApp. Only after the month is approved & locked.
+hrRouter.post(
+  '/payroll/:month/send-slips',
+  asyncHandler(async (req, res) => {
+    const run = await loadRun(req.params.month);
+    if (!run) return fail(res, 404, 'Calculate the payroll first');
+    if (run.status !== 'locked') return fail(res, 409, 'Approve & lock the month before sending slips');
+    const s = await getSettings();
+    const emps = new Map((await prisma.hrEmployee.findMany()).map((e) => [e.code, e]));
+    const slips = run.lines
+      .filter((l) => emps.has(l.code))
+      .map((l) => {
+        const lang = (['en', 'hi', 'mr'].includes(emps.get(l.code)!.language) ? emps.get(l.code)!.language : 'en') as Lang;
+        return { employeeId: emps.get(l.code)!.id, text: buildPayslip(l, lang, s.contact) };
+      });
+    try {
+      return ok(res, await queueSlips(req.params.month, slips));
+    } catch (e) {
+      return fail(res, 400, (e as Error).message);
+    }
   })
 );

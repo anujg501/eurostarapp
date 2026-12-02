@@ -261,13 +261,11 @@ async function handleOwner(owner: Owner, m: InMsg) {
     await prisma.hrOwnerLateDay.upsert({ where: { date }, create: { date, owner: owner.name }, update: { owner: owner.name } });
     return sendText(m.from, `✅ Noted: ${prettyDate(date)} is an owner-late day. Nobody's late arrival is cut that day.`, owner.name);
   }
-  return sendText(
-    m.from,
-    owner.canInstruct
-      ? 'Eurostar HR commands:\n• "late today"\n• "18 Dec holiday"\n• "cancel holiday 18 Dec"'
-      : 'Eurostar HR: send "late today" when you are late, so staff are not cut for coming late.',
-    owner.name
-  );
+  // Not an HR command (or a holiday from an owner who may not declare one).
+  if (!owner.canInstruct && /holiday|छुट्टी|सुट्टी/i.test(t)) {
+    return sendText(m.from, 'Only Anuj or Arun can declare a holiday.', owner.name);
+  }
+  return;
 }
 
 async function saveDoc(s: WaSettings, employeeId: string, kind: string, m: InMsg) {
@@ -414,7 +412,11 @@ whatsappWebhookRouter.post(
             mediaId: raw.image?.id ?? raw.document?.id,
             mime: raw.image?.mime_type ?? raw.document?.mime_type,
           };
-          const owner = owners.get(from);
+          // Owners also send everyday parcel-desk messages and photos here, so
+          // only clear HR commands from them are ours; everything else is left
+          // to the parcel desk (not stored, not answered).
+          const ownerCmd = m.type === 'text' && /^\s*(late|लेट|उशीर|(cancel\s+|no\s+|remove\s+)?holiday|.{0,25}\bholiday\b|.{0,25}छुट्टी|.{0,25}सुट्टी)/i.test(m.text);
+          const owner = ownerCmd ? owners.get(from) : undefined;
           const emp = owner || !s.staffEnabled ? null : await prisma.hrEmployee.findFirst({ where: { active: true, mobile: { endsWith: from } } });
           await noteDiag({ lastMessageFrom: `••${from.slice(-4)}`, lastMessageHandled: owner ? `owner (${owner.name})` : emp ? 'staff' : s.staffEnabled ? 'ignored (not a staff/owner number)' : 'ignored (not an owner; staff handling is off on this shared number)' });
           if (!owner && !emp) continue; // not staff/owner → not ours, not stored

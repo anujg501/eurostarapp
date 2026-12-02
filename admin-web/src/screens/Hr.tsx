@@ -1144,6 +1144,7 @@ function WhatsApp() {
         className="ad-input"
         name={`wa-${String(k)}`}
         autoComplete="off"
+        inputMode={k === 'phoneNumberId' ? 'numeric' : undefined}
         data-lpignore="true"
         value={String(s[k] ?? '')}
         onChange={(e) => setS({ ...s, [k]: e.target.value.trim() })}
@@ -1161,11 +1162,11 @@ function WhatsApp() {
         {field('phoneNumberId', 'Phone number ID (from WhatsApp Manager → Phone numbers)')}
         <label className="ad-label" style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 10 }}>
           Access token {s.hasAccessToken ? '✅ saved (type a new one only to replace it)' : '— not set'}
-          <input className="ad-input" type="password" name="wa-access-token" autoComplete="new-password" data-lpignore="true" value={token} onChange={(e) => setTokenVal(e.target.value)} />
+          <textarea className="ad-input" rows={2} name="wa-access-token" autoComplete="off" spellCheck={false} data-lpignore="true" placeholder="Paste the token from Meta (it is hidden again after Save)" value={token} onChange={(e) => setTokenVal(e.target.value.trim())} />
         </label>
         <label className="ad-label" style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 10 }}>
           App secret {s.hasAppSecret ? '✅ saved' : '— not set'}
-          <input className="ad-input" type="password" name="wa-app-secret" autoComplete="new-password" data-lpignore="true" value={secret} onChange={(e) => setSecret(e.target.value)} />
+          <textarea className="ad-input" rows={1} name="wa-app-secret" autoComplete="off" spellCheck={false} data-lpignore="true" placeholder="Paste the App secret from Meta" value={secret} onChange={(e) => setSecret(e.target.value.trim())} />
         </label>
         <div className="ad-hint" style={{ marginBottom: 10 }}>
           In the Meta app's WhatsApp → Configuration, set:

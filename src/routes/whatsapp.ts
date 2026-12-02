@@ -427,8 +427,10 @@ hrWhatsappRouter.put(
     const p = z
       .object({
         phoneNumberId: z.string().regex(/^\d*$/).optional(),
-        accessToken: z.string().max(2000).optional(), // blank = keep
-        appSecret: z.string().max(200).optional(), // blank = keep
+        // blank = keep. Meta tokens are long (100+ chars); a short value is
+        // almost always a browser auto-filling the admin password here.
+        accessToken: z.string().max(2000).refine((v) => v === '' || v.trim().length >= 60, 'That is not a Meta access token (too short)').optional(),
+        appSecret: z.string().max(200).refine((v) => v === '' || /^[a-f0-9]{32}$/i.test(v.trim()), 'App secret should be 32 letters/digits from Meta App settings → Basic').optional(), // blank = keep
         graphVersion: z.string().regex(/^v\d+\.\d+$/).optional(),
         templateInvite: z.string().max(60).optional(),
         templateSlip: z.string().max(60).optional(),

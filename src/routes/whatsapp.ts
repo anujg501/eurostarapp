@@ -635,6 +635,23 @@ hrWhatsappRouter.post(
       try {
         const p = await graph(s, `${s.phoneNumberId}?fields=display_phone_number,verified_name,quality_rating`);
         out.push({ step: 'Access token + phone number', ok: true, detail: `${p.display_phone_number} · ${p.verified_name} · quality ${p.quality_rating ?? '?'}` });
+        // A webhook override on the number/account sends its messages to ONE
+        // URL only (e.g. another system), so this app would never see them.
+        try {
+          const w = await graph(s, `${s.phoneNumberId}?fields=webhook_configuration`);
+          const wc = w?.webhook_configuration ?? {};
+          const ours = 'eurostargems.com/whatsapp/webhook';
+          const target = wc.phone_number || wc.whatsapp_business_account || '';
+          out.push({
+            step: 'Webhook override on this number',
+            ok: !target || String(target).includes(ours),
+            detail: target
+              ? `Messages for this number are sent ONLY to ${target}${String(target).includes(ours) ? '' : ' (another system). HR cannot receive them while this override is set.'}`
+              : `None. Messages go to every connected app${wc.application ? ` (app URL: ${wc.application})` : ''}.`,
+          });
+        } catch (e) {
+          out.push({ step: 'Webhook override on this number', ok: true, detail: `Could not read (${(e as Error).message})` });
+        }
       } catch (e) {
         out.push({ step: 'Access token + phone number', ok: false, detail: (e as Error).message });
       }

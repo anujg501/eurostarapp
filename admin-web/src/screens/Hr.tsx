@@ -1140,7 +1140,14 @@ function WhatsApp() {
   const field = (k: keyof WaView, label: string) => (
     <label className="ad-label" style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 10 }}>
       {label}
-      <input className="ad-input" value={String(s[k] ?? '')} onChange={(e) => setS({ ...s, [k]: e.target.value.trim() })} />
+      <input
+        className="ad-input"
+        name={`wa-${String(k)}`}
+        autoComplete="off"
+        data-lpignore="true"
+        value={String(s[k] ?? '')}
+        onChange={(e) => setS({ ...s, [k]: e.target.value.trim() })}
+      />
     </label>
   );
   const webhookUrl = `${location.origin}/whatsapp/webhook`;
@@ -1154,11 +1161,11 @@ function WhatsApp() {
         {field('phoneNumberId', 'Phone number ID (from WhatsApp Manager → Phone numbers)')}
         <label className="ad-label" style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 10 }}>
           Access token {s.hasAccessToken ? '✅ saved (type a new one only to replace it)' : '— not set'}
-          <input className="ad-input" type="password" autoComplete="off" value={token} onChange={(e) => setTokenVal(e.target.value)} />
+          <input className="ad-input" type="password" name="wa-access-token" autoComplete="new-password" data-lpignore="true" value={token} onChange={(e) => setTokenVal(e.target.value)} />
         </label>
         <label className="ad-label" style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 10 }}>
           App secret {s.hasAppSecret ? '✅ saved' : '— not set'}
-          <input className="ad-input" type="password" autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)} />
+          <input className="ad-input" type="password" name="wa-app-secret" autoComplete="new-password" data-lpignore="true" value={secret} onChange={(e) => setSecret(e.target.value)} />
         </label>
         <div className="ad-hint" style={{ marginBottom: 10 }}>
           In the Meta app's WhatsApp → Configuration, set:

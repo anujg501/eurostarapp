@@ -1073,6 +1073,7 @@ interface WaView {
   templateSlip: string;
   templateLang: string;
   owners: { name: string; mobile: string; canInstruct: boolean }[];
+  staffEnabled: boolean;
 }
 interface WaMsg {
   id: string;
@@ -1128,6 +1129,7 @@ function WhatsApp() {
         templateSlip: s.templateSlip,
         templateLang: s.templateLang,
         graphVersion: s.graphVersion,
+        staffEnabled: s.staffEnabled,
         owners,
         ...(token ? { accessToken: token } : {}),
         ...(secret ? { appSecret: secret } : {}),
@@ -1188,6 +1190,13 @@ function WhatsApp() {
         <label className="ad-label" style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 10 }}>
           Owners: one per line as “Name, mobile, Y/N” (Y = may declare holidays)
           <textarea className="ad-input" rows={5} value={ownersText} onChange={(e) => setOwnersText(e.target.value)} />
+        </label>
+        <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', margin: '4px 0 12px' }}>
+          <input type="checkbox" checked={!!s.staffEnabled} onChange={(e) => setS({ ...s, staffEnabled: e.target.checked })} />
+          <span>
+            <b>Staff messaging on</b> (KYC invites, rules, salary slips). HR only replies to a staff member after you invite them, or if
+            their message starts with “HR”. Everything else they send stays with the other system.
+          </span>
         </label>
         <div style={{ display: 'flex', gap: 8 }}>
           <button className="ad-btn ad-btn-pri" onClick={() => void save()}>

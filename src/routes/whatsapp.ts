@@ -274,6 +274,14 @@ async function saveDoc(s: WaSettings, employeeId: string, kind: string, m: InMsg
   return doc.id;
 }
 
+async function staffConversationOpen(employeeId: string, text: string): Promise<boolean> {
+  if (/^\s*hr\b/i.test(text)) return true;
+  const slip = await prisma.hrSlipDelivery.count({ where: { employeeId, sentAt: null, invitedAt: { not: null } } });
+  if (slip) return true;
+  const k = await prisma.hrKyc.findUnique({ where: { employeeId } });
+  return !!k && k.step !== 'done';
+}
+
 async function handleStaff(emp: { id: string; name: string; dutyIn: string; dutyOut: string; language: string }, m: InMsg) {
   const s = await getWa();
   const contact = await hrContact();
@@ -420,6 +428,13 @@ whatsappWebhookRouter.post(
           const emp = owner || !s.staffEnabled ? null : await prisma.hrEmployee.findFirst({ where: { active: true, mobile: { endsWith: from } } });
           await noteDiag({ lastMessageFrom: `••${from.slice(-4)}`, lastMessageHandled: owner ? `owner (${owner.name})` : emp ? 'staff' : s.staffEnabled ? 'ignored (not a staff/owner number)' : 'ignored (not an owner; staff handling is off on this shared number)' });
           if (!owner && !emp) continue; // not staff/owner → not ours, not stored
+          // Staff: only when an HR conversation is open (you invited them, KYC
+          // in progress, a salary slip waiting) or they start with "HR".
+          // Anything else they send this number is left alone.
+          if (emp && !(await staffConversationOpen(emp.id, m.text))) {
+            await noteDiag({ lastMessageHandled: 'staff, no HR conversation open (left alone)' });
+            continue;
+          }
           try {
             await prisma.hrWaMessage.create({
               data: {

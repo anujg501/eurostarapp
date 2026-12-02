@@ -638,13 +638,41 @@ hrWhatsappRouter.post(
       } catch (e) {
         out.push({ step: 'Access token + phone number', ok: false, detail: (e as Error).message });
       }
-      if (!s.wabaId) out.push({ step: 'App linked to WhatsApp account', ok: false, detail: 'Enter the WhatsApp Business Account ID and Save, then check again' });
+      // Find the WhatsApp Business Account that owns this phone number, from
+      // the accounts the token can manage (debug_token granular scopes).
+      const ownsNumber = async (waba: string) => {
+        try {
+          const nums = await graph(s, `${waba}/phone_numbers?fields=id`);
+          return (nums?.data ?? []).some((n: any) => String(n.id) === s.phoneNumberId);
+        } catch {
+          return false;
+        }
+      };
+      if (!s.wabaId || !(await ownsNumber(s.wabaId))) {
+        try {
+          const dbg = await graph(s, `debug_token?input_token=${encodeURIComponent(s.accessToken)}`);
+          const ids = new Set<string>();
+          for (const g of dbg?.data?.granular_scopes ?? []) {
+            if (String(g?.scope).startsWith('whatsapp_business')) for (const t of g?.target_ids ?? []) ids.add(String(t));
+          }
+          for (const id of ids) {
+            if (await ownsNumber(id)) {
+              s.wabaId = id;
+              await saveWa(s);
+              break;
+            }
+          }
+        } catch {
+          /* fall through to the message below */
+        }
+      }
+      if (!s.wabaId || !(await ownsNumber(s.wabaId))) out.push({ step: 'App linked to WhatsApp account', ok: false, detail: 'Could not find the WhatsApp account that holds this number. Check the token has both WhatsApp permissions and the WhatsApp account is assigned to the system user.' });
       else {
         try {
           await graph(s, `${s.wabaId}/subscribed_apps`, { method: 'POST' });
           const list = await graph(s, `${s.wabaId}/subscribed_apps`);
           const names = (list?.data ?? []).map((a: any) => a?.whatsapp_business_api_data?.name || a?.name || a?.id).filter(Boolean);
-          out.push({ step: 'App linked to WhatsApp account', ok: true, detail: `Apps receiving messages: ${names.join(', ') || '(list hidden)'}` });
+          out.push({ step: 'App linked to WhatsApp account', ok: true, detail: `Account ${s.wabaId}. Apps receiving messages: ${names.join(', ') || '(list hidden)'}` });
         } catch (e) {
           out.push({ step: 'App linked to WhatsApp account', ok: false, detail: (e as Error).message });
         }
@@ -659,7 +687,7 @@ hrWhatsappRouter.post(
       /* none */
     }
     const when = (t?: string) => (t ? new Date(t).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : 'never');
-    out.push({ step: 'Webhook handshake (Verify and save)', ok: !!d.lastHandshakeAt, detail: when(d.lastHandshakeAt) });
+    out.push({ step: 'Webhook handshake (Verify and save)', ok: !!d.lastHandshakeAt, detail: d.lastHandshakeAt ? when(d.lastHandshakeAt) : 'not recorded since this check was added (fine if Meta showed it as saved)' });
     out.push({
       step: 'Last message from Meta',
       ok: d.lastPostResult === 'accepted',

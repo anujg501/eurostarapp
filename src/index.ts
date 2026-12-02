@@ -212,6 +212,7 @@ app.use((req, res, next) => {
 // /crm and /crm/ as the same route).
 app.get(['/shop', '/sales'], (_req, res) => res.sendFile(path.join(webDir, 'Eurostar Sales website.html')));
 app.get('/mira', (_req, res) => res.redirect(301, '/mira-admin/'));
+app.get(['/privacy', '/privacy-policy'], (_req, res) => sendPage(res, path.join(webDir, 'privacy.html')));
 
 // Serves the portal, Sales, and /crm/ (each has an index.html). The app has no
 // build step — its screens are .jsx files compiled in the browser by Babel — so

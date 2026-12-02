@@ -26,6 +26,7 @@ interface Owner {
 }
 interface WaSettings {
   phoneNumberId: string;
+  wabaId: string; // WhatsApp Business Account ID (asset_id in WhatsApp Manager)
   accessToken: string; // secret
   appSecret: string; // secret (webhook signature)
   verifyToken: string; // shared with Meta for the webhook handshake
@@ -37,6 +38,7 @@ interface WaSettings {
 }
 const DEFAULTS: WaSettings = {
   phoneNumberId: '',
+  wabaId: '',
   accessToken: '',
   appSecret: '',
   verifyToken: '',
@@ -336,6 +338,27 @@ function verifySignature(req: Request, appSecret: string): boolean {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
+// What the webhook last saw, so the owner can tell whether Meta is reaching us.
+const DIAG_KEY = 'hr.whatsapp.diag';
+interface Diag {
+  lastHandshakeAt?: string;
+  lastPostAt?: string;
+  lastPostResult?: string; // accepted | bad-signature
+  lastPhoneNumberIds?: string[];
+  lastMessageFrom?: string;
+  lastMessageHandled?: string; // owner | staff | ignored (unknown sender) | ignored (other number)
+}
+async function noteDiag(patch: Diag) {
+  try {
+    const row = await prisma.setting.findUnique({ where: { key: DIAG_KEY } });
+    const cur: Diag = row ? JSON.parse(row.value) : {};
+    const next = JSON.stringify({ ...cur, ...patch });
+    await prisma.setting.upsert({ where: { key: DIAG_KEY }, create: { key: DIAG_KEY, value: next }, update: { value: next } });
+  } catch {
+    /* diagnostics must never break the webhook */
+  }
+}
+
 export const whatsappWebhookRouter = Router();
 
 // Meta's one-time handshake when the webhook URL is saved.
@@ -344,6 +367,7 @@ whatsappWebhookRouter.get(
   asyncHandler(async (req, res) => {
     const s = await getWa();
     if (req.query['hub.mode'] === 'subscribe' && req.query['hub.verify_token'] === s.verifyToken) {
+      await noteDiag({ lastHandshakeAt: new Date().toISOString() });
       return res.status(200).type('text/plain').send(String(req.query['hub.challenge'] ?? ''));
     }
     return res.sendStatus(403);
@@ -354,7 +378,13 @@ whatsappWebhookRouter.post(
   '/webhook',
   asyncHandler(async (req, res) => {
     const s = await getWa();
-    if (!verifySignature(req, s.appSecret)) return res.sendStatus(401);
+    if (!verifySignature(req, s.appSecret)) {
+      await noteDiag({ lastPostAt: new Date().toISOString(), lastPostResult: 'bad-signature (check the App secret)' });
+      return res.sendStatus(401);
+    }
+    const ids = new Set<string>();
+    for (const en of req.body?.entry ?? []) for (const c of en?.changes ?? []) if (c?.value?.metadata?.phone_number_id) ids.add(String(c.value.metadata.phone_number_id));
+    await noteDiag({ lastPostAt: new Date().toISOString(), lastPostResult: 'accepted', lastPhoneNumberIds: [...ids] });
     res.sendStatus(200); // acknowledge at once; Meta retries slow replies
 
     const owners = new Map(s.owners.map((o) => [mobile10(o.mobile), o]));
@@ -362,7 +392,10 @@ whatsappWebhookRouter.post(
       for (const ch of entry?.changes ?? []) {
         const v = ch?.value ?? {};
         // The business account has other numbers: handle only the HR one.
-        if (String(v?.metadata?.phone_number_id ?? '') !== s.phoneNumberId) continue;
+        if (String(v?.metadata?.phone_number_id ?? '') !== s.phoneNumberId) {
+          if ((v.messages ?? []).length) await noteDiag({ lastMessageHandled: `ignored (sent to another number, ID ${v?.metadata?.phone_number_id})` });
+          continue;
+        }
 
         for (const st of v.statuses ?? []) {
           if (st?.id) await prisma.hrWaMessage.updateMany({ where: { waId: st.id }, data: { status: st.status, error: st.errors?.[0]?.title ?? undefined } }).catch(() => null);
@@ -379,6 +412,7 @@ whatsappWebhookRouter.post(
           };
           const owner = owners.get(from);
           const emp = owner ? null : await prisma.hrEmployee.findFirst({ where: { active: true, mobile: { endsWith: from } } });
+          await noteDiag({ lastMessageFrom: `••${from.slice(-4)}`, lastMessageHandled: owner ? `owner (${owner.name})` : emp ? 'staff' : 'ignored (not a staff/owner number)' });
           if (!owner && !emp) continue; // not staff/owner → not ours, not stored
           try {
             await prisma.hrWaMessage.create({
@@ -409,6 +443,7 @@ hrWhatsappRouter.use(authenticate, requireRole('admin'));
 
 const publicView = (s: WaSettings) => ({
   phoneNumberId: s.phoneNumberId,
+  wabaId: s.wabaId,
   hasAccessToken: !!s.accessToken,
   hasAppSecret: !!s.appSecret,
   verifyToken: s.verifyToken,
@@ -427,6 +462,7 @@ hrWhatsappRouter.put(
     const p = z
       .object({
         phoneNumberId: z.string().regex(/^\d*$/).optional(),
+        wabaId: z.string().regex(/^\d*$/).optional(),
         // blank = keep. Meta tokens are long (100+ chars); a short value is
         // almost always a browser auto-filling the admin password here.
         accessToken: z.string().max(2000).refine((v) => v === '' || v.trim().length >= 60, 'That is not a Meta access token (too short)').optional(),
@@ -583,5 +619,52 @@ hrWhatsappRouter.get(
   asyncHandler(async (req, res) => {
     const rows = await prisma.hrSlipDelivery.findMany({ where: { month: req.params.month } });
     return ok(res, rows.map((r) => ({ employeeId: r.employeeId, invitedAt: r.invitedAt, sentAt: r.sentAt })));
+  })
+);
+
+// "Check connection": test the token, make sure the app is subscribed to the
+// WhatsApp Business Account (so Meta forwards messages), report what the
+// webhook last saw.
+hrWhatsappRouter.post(
+  '/check',
+  asyncHandler(async (_req, res) => {
+    const s = await getWa();
+    const out: { step: string; ok: boolean; detail: string }[] = [];
+    if (!s.accessToken) out.push({ step: 'Access token', ok: false, detail: 'Not saved yet' });
+    else {
+      try {
+        const p = await graph(s, `${s.phoneNumberId}?fields=display_phone_number,verified_name,quality_rating`);
+        out.push({ step: 'Access token + phone number', ok: true, detail: `${p.display_phone_number} · ${p.verified_name} · quality ${p.quality_rating ?? '?'}` });
+      } catch (e) {
+        out.push({ step: 'Access token + phone number', ok: false, detail: (e as Error).message });
+      }
+      if (!s.wabaId) out.push({ step: 'App linked to WhatsApp account', ok: false, detail: 'Enter the WhatsApp Business Account ID and Save, then check again' });
+      else {
+        try {
+          await graph(s, `${s.wabaId}/subscribed_apps`, { method: 'POST' });
+          const list = await graph(s, `${s.wabaId}/subscribed_apps`);
+          const names = (list?.data ?? []).map((a: any) => a?.whatsapp_business_api_data?.name || a?.name || a?.id).filter(Boolean);
+          out.push({ step: 'App linked to WhatsApp account', ok: true, detail: `Apps receiving messages: ${names.join(', ') || '(list hidden)'}` });
+        } catch (e) {
+          out.push({ step: 'App linked to WhatsApp account', ok: false, detail: (e as Error).message });
+        }
+      }
+    }
+    out.push({ step: 'App secret', ok: !!s.appSecret, detail: s.appSecret ? 'Saved' : 'Not saved yet' });
+    const row = await prisma.setting.findUnique({ where: { key: DIAG_KEY } });
+    let d: Diag = {};
+    try {
+      d = row ? JSON.parse(row.value) : {};
+    } catch {
+      /* none */
+    }
+    const when = (t?: string) => (t ? new Date(t).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : 'never');
+    out.push({ step: 'Webhook handshake (Verify and save)', ok: !!d.lastHandshakeAt, detail: when(d.lastHandshakeAt) });
+    out.push({
+      step: 'Last message from Meta',
+      ok: d.lastPostResult === 'accepted',
+      detail: `${when(d.lastPostAt)}${d.lastPostResult ? ` · ${d.lastPostResult}` : ''}${d.lastMessageHandled ? ` · ${d.lastMessageHandled}` : ''}`,
+    });
+    return ok(res, out);
   })
 );

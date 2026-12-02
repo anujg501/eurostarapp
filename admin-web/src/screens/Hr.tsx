@@ -1064,6 +1064,7 @@ function Kyc() {
 // --- WhatsApp settings & message log -------------------------------------------------
 interface WaView {
   phoneNumberId: string;
+  wabaId: string;
   hasAccessToken: boolean;
   hasAppSecret: boolean;
   verifyToken: string;
@@ -1093,6 +1094,8 @@ function WhatsApp() {
   const [msgs, setMsgs] = useState<WaMsg[]>([]);
   const [err, setErr] = useState('');
   const [saved, setSaved] = useState(false);
+  const [check, setCheck] = useState<{ step: string; ok: boolean; detail: string }[] | null>(null);
+  const [checking, setChecking] = useState(false);
 
   const load = async () => {
     try {
@@ -1120,6 +1123,7 @@ function WhatsApp() {
         .map((p) => ({ name: p[0], mobile: p[1], canInstruct: /^y/i.test(p[2] || '') }));
       const v = await api.put<WaView>('/hr/whatsapp/settings', {
         phoneNumberId: s.phoneNumberId,
+        wabaId: s.wabaId,
         templateInvite: s.templateInvite,
         templateSlip: s.templateSlip,
         templateLang: s.templateLang,
@@ -1160,6 +1164,7 @@ function WhatsApp() {
         {saved && <div className="ad-reveal">Saved.</div>}
         <div className="ad-sechead-h" style={{ marginBottom: 10 }}>Connection</div>
         {field('phoneNumberId', 'Phone number ID (from WhatsApp Manager → Phone numbers)')}
+        {field('wabaId', 'WhatsApp Business Account ID (the asset_id in the WhatsApp Manager address)')}
         <label className="ad-label" style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 10 }}>
           Access token {s.hasAccessToken ? '✅ saved (type a new one only to replace it)' : '— not set'}
           <textarea className="ad-input" rows={2} name="wa-access-token" autoComplete="off" spellCheck={false} data-lpignore="true" placeholder="Paste the token from Meta (it is hidden again after Save)" value={token} onChange={(e) => setTokenVal(e.target.value.trim())} />
@@ -1184,9 +1189,43 @@ function WhatsApp() {
           Owners: one per line as “Name, mobile, Y/N” (Y = may declare holidays)
           <textarea className="ad-input" rows={5} value={ownersText} onChange={(e) => setOwnersText(e.target.value)} />
         </label>
-        <button className="ad-btn ad-btn-pri" onClick={() => void save()}>
-          Save
-        </button>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button className="ad-btn ad-btn-pri" onClick={() => void save()}>
+            Save
+          </button>
+          <button
+            className="ad-btn ad-btn-acc"
+            disabled={checking}
+            onClick={async () => {
+              setChecking(true);
+              setErr('');
+              try {
+                setCheck(await api.post('/hr/whatsapp/check'));
+              } catch (e) {
+                setErr(errMsg(e));
+              } finally {
+                setChecking(false);
+              }
+            }}
+          >
+            {checking ? 'Checking…' : '🔌 Check connection'}
+          </button>
+        </div>
+        {check && (
+          <table className="ad-table" style={{ marginTop: 12, fontSize: 13 }}>
+            <tbody>
+              {check.map((c) => (
+                <tr key={c.step}>
+                  <td>{c.ok ? '✅' : '❌'}</td>
+                  <td>
+                    <b>{c.step}</b>
+                    <div className="ad-muted">{c.detail}</div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </div>
       <div className="ad-card ad-card-pad" style={{ maxHeight: 720, overflowY: 'auto' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>

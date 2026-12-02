@@ -1194,8 +1194,8 @@ function WhatsApp() {
         <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', margin: '4px 0 12px' }}>
           <input type="checkbox" checked={!!s.staffEnabled} onChange={(e) => setS({ ...s, staffEnabled: e.target.checked })} />
           <span>
-            <b>Staff messaging on</b> (KYC invites, rules, salary slips). HR only replies to a staff member after you invite them, or if
-            their message starts with “HR”. Everything else they send stays with the other system.
+            <b>Staff messaging on</b> (KYC, rules, salary slips). On this number HR answers every staff member; Eurostar Social is
+            set to ignore team numbers. Parcel slips go to the parcel desk number, which HR never reads.
           </span>
         </label>
         <div style={{ display: 'flex', gap: 8 }}>

@@ -261,25 +261,22 @@ async function handleOwner(owner: Owner, m: InMsg) {
     await prisma.hrOwnerLateDay.upsert({ where: { date }, create: { date, owner: owner.name }, update: { owner: owner.name } });
     return sendText(m.from, `✅ Noted: ${prettyDate(date)} is an owner-late day. Nobody's late arrival is cut that day.`, owner.name);
   }
-  // Not an HR command (or a holiday from an owner who may not declare one).
   if (!owner.canInstruct && /holiday|छुट्टी|सुट्टी/i.test(t)) {
     return sendText(m.from, 'Only Anuj or Arun can declare a holiday.', owner.name);
   }
-  return;
+  return sendText(
+    m.from,
+    owner.canInstruct
+      ? 'Eurostar HR commands:\n• "late today"\n• "18 Dec holiday"\n• "cancel holiday 18 Dec"'
+      : 'Eurostar HR: send "late today" when you are late, so staff are not cut for coming late.',
+    owner.name
+  );
 }
 
 async function saveDoc(s: WaSettings, employeeId: string, kind: string, m: InMsg) {
   const f = await downloadMedia(s, m.mediaId!);
   const doc = await prisma.hrDocument.create({ data: { employeeId, kind, mime: f.mime, data: f.data } });
   return doc.id;
-}
-
-async function staffConversationOpen(employeeId: string, text: string): Promise<boolean> {
-  if (/^\s*hr\b/i.test(text)) return true;
-  const slip = await prisma.hrSlipDelivery.count({ where: { employeeId, sentAt: null, invitedAt: { not: null } } });
-  if (slip) return true;
-  const k = await prisma.hrKyc.findUnique({ where: { employeeId } });
-  return !!k && k.step !== 'done';
 }
 
 async function handleStaff(emp: { id: string; name: string; dutyIn: string; dutyOut: string; language: string }, m: InMsg) {
@@ -420,21 +417,14 @@ whatsappWebhookRouter.post(
             mediaId: raw.image?.id ?? raw.document?.id,
             mime: raw.image?.mime_type ?? raw.document?.mime_type,
           };
-          // Owners also send everyday parcel-desk messages and photos here, so
-          // only clear HR commands from them are ours; everything else is left
-          // to the parcel desk (not stored, not answered).
-          const ownerCmd = m.type === 'text' && /^\s*(late|लेट|उशीर|(cancel\s+|no\s+|remove\s+)?holiday|.{0,25}\bholiday\b|.{0,25}छुट्टी|.{0,25}सुट्टी)/i.test(m.text);
-          const owner = ownerCmd ? owners.get(from) : undefined;
+          // On this number (Eurostar Social) the team is answered only by HR;
+          // Eurostar Social ignores team numbers (parcel slips go to the parcel
+          // desk number, which HR never reads).
+          const owner = owners.get(from);
           const emp = owner || !s.staffEnabled ? null : await prisma.hrEmployee.findFirst({ where: { active: true, mobile: { endsWith: from } } });
           await noteDiag({ lastMessageFrom: `••${from.slice(-4)}`, lastMessageHandled: owner ? `owner (${owner.name})` : emp ? 'staff' : s.staffEnabled ? 'ignored (not a staff/owner number)' : 'ignored (not an owner; staff handling is off on this shared number)' });
           if (!owner && !emp) continue; // not staff/owner → not ours, not stored
-          // Staff: only when an HR conversation is open (you invited them, KYC
-          // in progress, a salary slip waiting) or they start with "HR".
-          // Anything else they send this number is left alone.
-          if (emp && !(await staffConversationOpen(emp.id, m.text))) {
-            await noteDiag({ lastMessageHandled: 'staff, no HR conversation open (left alone)' });
-            continue;
-          }
+
           try {
             await prisma.hrWaMessage.create({
               data: {

@@ -35,6 +35,9 @@ interface WaSettings {
   templateSlip: string; // e.g. hr_salary_ready — body: {{1}} = name, {{2}} = month
   templateLang: string; // e.g. en
   owners: Owner[];
+  // The number is shared with the parcel desk, where staff send parcel slips.
+  // Staff messages are left alone unless this is switched on.
+  staffEnabled: boolean;
 }
 const DEFAULTS: WaSettings = {
   phoneNumberId: '',
@@ -47,6 +50,7 @@ const DEFAULTS: WaSettings = {
   templateSlip: 'hr_salary_ready',
   templateLang: 'en',
   owners: [],
+  staffEnabled: false,
 };
 
 export async function getWa(): Promise<WaSettings> {
@@ -411,8 +415,8 @@ whatsappWebhookRouter.post(
             mime: raw.image?.mime_type ?? raw.document?.mime_type,
           };
           const owner = owners.get(from);
-          const emp = owner ? null : await prisma.hrEmployee.findFirst({ where: { active: true, mobile: { endsWith: from } } });
-          await noteDiag({ lastMessageFrom: `••${from.slice(-4)}`, lastMessageHandled: owner ? `owner (${owner.name})` : emp ? 'staff' : 'ignored (not a staff/owner number)' });
+          const emp = owner || !s.staffEnabled ? null : await prisma.hrEmployee.findFirst({ where: { active: true, mobile: { endsWith: from } } });
+          await noteDiag({ lastMessageFrom: `••${from.slice(-4)}`, lastMessageHandled: owner ? `owner (${owner.name})` : emp ? 'staff' : s.staffEnabled ? 'ignored (not a staff/owner number)' : 'ignored (not an owner; staff handling is off on this shared number)' });
           if (!owner && !emp) continue; // not staff/owner → not ours, not stored
           try {
             await prisma.hrWaMessage.create({
@@ -452,6 +456,7 @@ const publicView = (s: WaSettings) => ({
   templateSlip: s.templateSlip,
   templateLang: s.templateLang,
   owners: s.owners,
+  staffEnabled: s.staffEnabled,
 });
 
 hrWhatsappRouter.get('/settings', asyncHandler(async (_req, res) => ok(res, publicView(await getWa()))));
@@ -471,6 +476,7 @@ hrWhatsappRouter.put(
         templateInvite: z.string().max(60).optional(),
         templateSlip: z.string().max(60).optional(),
         templateLang: z.string().max(10).optional(),
+        staffEnabled: z.boolean().optional(),
         owners: z
           .array(z.object({ name: z.string().min(1).max(40), mobile: z.string(), canInstruct: z.boolean() }))
           .max(20)
@@ -505,6 +511,7 @@ hrWhatsappRouter.post(
     if (!ids.success) return fail(res, 400, 'employeeIds must be a list');
     const s = await getWa();
     if (!s.phoneNumberId || !s.accessToken) return fail(res, 400, 'Connect WhatsApp in HR → WhatsApp settings first');
+    if (!s.staffEnabled) return fail(res, 400, 'Staff messaging is switched off on this WhatsApp number (it is shared with the parcel desk)');
     const emps = await prisma.hrEmployee.findMany({ where: { id: { in: ids.data }, active: true } });
     const results = [];
     for (const e of emps) {
@@ -592,6 +599,7 @@ hrWhatsappRouter.post(
 export async function queueSlips(month: string, slips: { employeeId: string; text: string }[]) {
   const s = await getWa();
   if (!s.phoneNumberId || !s.accessToken) throw new Error('Connect WhatsApp in HR → WhatsApp settings first');
+  if (!s.staffEnabled) throw new Error('Staff messaging is switched off on this WhatsApp number (it is shared with the parcel desk)');
   const [y, mo] = month.split('-').map(Number);
   const monthLabel = new Date(Date.UTC(y, mo - 1, 1)).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });
   const results = [];

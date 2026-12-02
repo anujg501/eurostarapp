@@ -648,6 +648,7 @@ hrWhatsappRouter.post(
           return false;
         }
       };
+      let discover = '';
       if (!s.wabaId || !(await ownsNumber(s.wabaId))) {
         try {
           const dbg = await graph(s, `debug_token?input_token=${encodeURIComponent(s.accessToken)}`);
@@ -655,6 +656,7 @@ hrWhatsappRouter.post(
           for (const g of dbg?.data?.granular_scopes ?? []) {
             if (String(g?.scope).startsWith('whatsapp_business')) for (const t of g?.target_ids ?? []) ids.add(String(t));
           }
+          discover = ids.size ? `token can manage account(s) ${[...ids].join(', ')}, none holds this number` : 'token lists no WhatsApp accounts';
           for (const id of ids) {
             if (await ownsNumber(id)) {
               s.wabaId = id;
@@ -662,11 +664,11 @@ hrWhatsappRouter.post(
               break;
             }
           }
-        } catch {
-          /* fall through to the message below */
+        } catch (e) {
+          discover = `lookup failed: ${(e as Error).message}`;
         }
       }
-      if (!s.wabaId || !(await ownsNumber(s.wabaId))) out.push({ step: 'App linked to WhatsApp account', ok: false, detail: 'Could not find the WhatsApp account that holds this number. Check the token has both WhatsApp permissions and the WhatsApp account is assigned to the system user.' });
+      if (!s.wabaId || !(await ownsNumber(s.wabaId))) out.push({ step: 'App linked to WhatsApp account', ok: false, detail: `Could not find the WhatsApp account that holds this number (${discover || 'saved ID does not hold this number'}). Enter its ID above (Business settings → WhatsApp accounts) and check again.` });
       else {
         try {
           await graph(s, `${s.wabaId}/subscribed_apps`, { method: 'POST' });

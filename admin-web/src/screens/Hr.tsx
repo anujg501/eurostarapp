@@ -880,9 +880,17 @@ interface KycRow {
   selfieDocId: string | null;
   idDocId: string | null;
   idBackDocId: string | null;
+  checks?: Record<'selfie' | 'id' | 'idback' | 'cheque', DocCheck | null>;
   chequeDocId: string | null;
   rulesAcceptedAt: string | null;
   verifiedAt: string | null;
+}
+interface DocCheck {
+  ok: boolean;
+  checked: boolean;
+  seen: string;
+  nameOnDocument: string | null;
+  bank: { holder: string | null; account: string | null; ifsc: string | null; bankName: string | null } | null;
 }
 const STEP_LABEL: Record<string, string> = {
   'not started': 'Not started',
@@ -895,7 +903,7 @@ const STEP_LABEL: Record<string, string> = {
   done: 'Complete',
 };
 
-function DocImg({ id, label }: { id: string | null; label: string }) {
+function DocImg({ id, label, check }: { id: string | null; label: string; check?: DocCheck | null }) {
   const [url, setUrl] = useState('');
   const [open, setOpen] = useState(false);
   const [rot, setRot] = useState(0);
@@ -935,6 +943,12 @@ function DocImg({ id, label }: { id: string | null; label: string }) {
         />
       ) : (
         <div style={box} />
+      )}
+      {check && (
+        <div style={{ fontSize: 12, marginTop: 4, color: check.checked ? '#166534' : '#92400e' }}>
+          {check.checked ? `✓ AI: ${check.seen}` : `⚠ ${check.seen}`}
+          {check.nameOnDocument ? ` · Name: ${check.nameOnDocument}` : ''}
+        </div>
       )}
       {open && (
         <div
@@ -1058,12 +1072,34 @@ function Kyc() {
                   <tr>
                     <td colSpan={7}>
                       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16, alignItems: 'start', padding: '8px 0' }}>
-                        <DocImg id={r.selfieDocId} label="Photo" />
-                        <DocImg id={r.idDocId} label="Aadhaar front" />
-                        <DocImg id={r.idBackDocId} label="Aadhaar back" />
-                        <DocImg id={r.chequeDocId} label="Cheque" />
+                        <DocImg id={r.selfieDocId} label="Photo" check={r.checks?.selfie} />
+                        <DocImg id={r.idDocId} label="Aadhaar front" check={r.checks?.id} />
+                        <DocImg id={r.idBackDocId} label="Aadhaar back" check={r.checks?.idback} />
+                        <DocImg id={r.chequeDocId} label="Cheque" check={r.checks?.cheque} />
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                          <b>Bank details (copy from the cheque)</b>
+                          <b>Bank details (check against the cheque)</b>
+                          {r.checks?.cheque?.bank && (
+                            <div className="ad-hint" style={{ margin: 0 }}>
+                              Read from cheque: {r.checks.cheque.bank.holder ?? '?'} · {r.checks.cheque.bank.account ?? '?'} · {r.checks.cheque.bank.ifsc ?? '?'}
+                              {r.checks.cheque.bank.bankName ? ` (${r.checks.cheque.bank.bankName})` : ''}
+                              <button
+                                className="ad-btn ad-btn-ghost ad-btn-sm"
+                                style={{ marginLeft: 6 }}
+                                onClick={() =>
+                                  setBank({
+                                    bankHolder: r.checks?.cheque?.bank?.holder ?? bank.bankHolder,
+                                    bankAccount: r.checks?.cheque?.bank?.account ?? bank.bankAccount,
+                                    ifsc: r.checks?.cheque?.bank?.ifsc ?? bank.ifsc,
+                                  })
+                                }
+                              >
+                                Use these
+                              </button>
+                              {r.bankAccount && r.checks.cheque.bank.account && r.bankAccount !== r.checks.cheque.bank.account && (
+                                <div style={{ color: '#b91c1c' }}>⚠ Different from the account on file ({r.bankAccount})</div>
+                              )}
+                            </div>
+                          )}
                           <input className="ad-input" placeholder="Name on account" value={bank.bankHolder} onChange={(e) => setBank({ ...bank, bankHolder: e.target.value })} />
                           <input className="ad-input" placeholder="Account number" value={bank.bankAccount} onChange={(e) => setBank({ ...bank, bankAccount: e.target.value.replace(/\s/g, '') })} />
                           <input className="ad-input" placeholder="IFSC" value={bank.ifsc} onChange={(e) => setBank({ ...bank, ifsc: e.target.value.toUpperCase().trim() })} />
@@ -1111,6 +1147,7 @@ interface WaView {
   wabaId: string;
   hasAccessToken: boolean;
   hasAppSecret: boolean;
+  hasAiKey: boolean;
   verifyToken: string;
   graphVersion: string;
   templateInvite: string;
@@ -1135,6 +1172,7 @@ function WhatsApp() {
   const [s, setS] = useState<WaView | null>(null);
   const [token, setTokenVal] = useState('');
   const [secret, setSecret] = useState('');
+  const [aiKey, setAiKey] = useState('');
   const [ownersText, setOwnersText] = useState('');
   const [msgs, setMsgs] = useState<WaMsg[]>([]);
   const [err, setErr] = useState('');
@@ -1177,10 +1215,12 @@ function WhatsApp() {
         owners,
         ...(token ? { accessToken: token } : {}),
         ...(secret ? { appSecret: secret } : {}),
+        ...(aiKey ? { aiKey } : {}),
       });
       setS(v);
       setTokenVal('');
       setSecret('');
+      setAiKey('');
       setSaved(true);
     } catch (e) {
       setErr(errMsg(e));
@@ -1218,6 +1258,10 @@ function WhatsApp() {
         <label className="ad-label" style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 10 }}>
           App secret {s.hasAppSecret ? '✅ saved' : '— not set'}
           <textarea className="ad-input" rows={1} name="wa-app-secret" autoComplete="off" spellCheck={false} data-lpignore="true" placeholder="Paste the App secret from Meta" value={secret} onChange={(e) => setSecret(e.target.value.trim())} />
+        </label>
+        <label className="ad-label" style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 10 }}>
+          Claude API key for checking KYC photos {s.hasAiKey ? '✅ set' : '— not set (photos accepted unchecked)'}
+          <textarea className="ad-input" rows={1} name="wa-ai-key" autoComplete="off" spellCheck={false} data-lpignore="true" placeholder="sk-ant-… (hidden again after Save)" value={aiKey} onChange={(e) => setAiKey(e.target.value.trim())} />
         </label>
         <div className="ad-hint" style={{ marginBottom: 10 }}>
           In the Meta app's WhatsApp → Configuration, set:

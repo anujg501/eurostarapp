@@ -6,6 +6,7 @@ import { asyncHandler, ok, fail } from '../util/http';
 import { authenticate, requireRole } from '../auth/middleware';
 import { rulesText } from '../services/hrRules';
 import type { Lang } from '../services/payslip';
+import { checkKycPhoto, KycCheck, KycKind, RejectReason } from '../services/kycVision';
 
 // ---------------------------------------------------------------------------
 // HR on WhatsApp (Meta Cloud API).
@@ -28,6 +29,7 @@ interface WaSettings {
   phoneNumberId: string;
   wabaId: string; // WhatsApp Business Account ID (asset_id in WhatsApp Manager)
   accessToken: string; // secret
+  aiKey: string; // secret: Claude API key for checking KYC photos (falls back to ANTHROPIC_API_KEY)
   appSecret: string; // secret (webhook signature)
   verifyToken: string; // shared with Meta for the webhook handshake
   graphVersion: string;
@@ -43,6 +45,7 @@ const DEFAULTS: WaSettings = {
   phoneNumberId: '',
   wabaId: '',
   accessToken: '',
+  aiKey: '',
   appSecret: '',
   verifyToken: '',
   graphVersion: 'v23.0',
@@ -276,10 +279,52 @@ async function handleOwner(owner: Owner, m: InMsg) {
   );
 }
 
-async function saveDoc(s: WaSettings, employeeId: string, kind: string, m: InMsg) {
+const REJECT: Record<Lang, Record<RejectReason, string>> = {
+  en: {
+    wrong_document: '❌ This is not the right document.',
+    not_a_document: '❌ This photo does not show the document.',
+    blurry: '❌ The photo is blurry. Please hold the phone steady.',
+    cut_off: '❌ Part of it is cut off. The whole card/page must be in the photo.',
+    too_dark: '❌ The photo is too dark. Please take it in good light.',
+    glare: '❌ Light reflection is hiding the details. Please take it without glare.',
+    no_face: '❌ Your face is not clearly visible.',
+    other: '❌ This photo cannot be accepted.',
+  },
+  hi: {
+    wrong_document: '❌ यह सही डॉक्यूमेंट नहीं है।',
+    not_a_document: '❌ इस फ़ोटो में डॉक्यूमेंट नहीं दिख रहा।',
+    blurry: '❌ फ़ोटो धुंधली है। फ़ोन स्थिर रखकर फ़ोटो लें।',
+    cut_off: '❌ फ़ोटो में कुछ हिस्सा कटा है। पूरा कार्ड/पेज फ़ोटो में आना चाहिए।',
+    too_dark: '❌ फ़ोटो बहुत अंधेरी है। अच्छी रोशनी में फ़ोटो लें।',
+    glare: '❌ रोशनी की चमक से डिटेल नहीं दिख रही। बिना चमक के फ़ोटो लें।',
+    no_face: '❌ आपका चेहरा साफ़ नहीं दिख रहा।',
+    other: '❌ यह फ़ोटो स्वीकार नहीं की जा सकती।',
+  },
+  mr: {
+    wrong_document: '❌ हे योग्य कागदपत्र नाही.',
+    not_a_document: '❌ या फोटोमध्ये कागदपत्र दिसत नाही.',
+    blurry: '❌ फोटो अस्पष्ट आहे. फोन स्थिर धरून फोटो काढा.',
+    cut_off: '❌ फोटोमध्ये काही भाग कापला आहे. संपूर्ण कार्ड/पान फोटोमध्ये आले पाहिजे.',
+    too_dark: '❌ फोटो खूप अंधारात आहे. चांगल्या प्रकाशात फोटो काढा.',
+    glare: '❌ प्रकाशाच्या चमकेमुळे तपशील दिसत नाहीत. चमक न येता फोटो काढा.',
+    no_face: '❌ तुमचा चेहरा स्पष्ट दिसत नाही.',
+    other: '❌ हा फोटो स्वीकारता येत नाही.',
+  },
+};
+const SEND_AGAIN: Record<Lang, string> = { en: 'Please send it again:', hi: 'कृपया फिर से भेजें:', mr: 'कृपया पुन्हा पाठवा:' };
+const HELP_AFTER: Record<Lang, string> = {
+  en: 'Having trouble? Call Anuj Bhaiya',
+  hi: 'परेशानी हो रही है? अनुज भैया को कॉल करें',
+  mr: 'अडचण येत आहे? अनुज भैयांना कॉल करा',
+};
+
+/** Download the photo, check it, and store it only if it is accepted. */
+async function checkAndSaveDoc(s: WaSettings, employeeId: string, kind: KycKind, m: InMsg): Promise<{ docId: string | null; check: KycCheck }> {
   const f = await downloadMedia(s, m.mediaId!);
-  const doc = await prisma.hrDocument.create({ data: { employeeId, kind, mime: f.mime, data: f.data } });
-  return doc.id;
+  const check = await checkKycPhoto(kind, f.data, f.mime, s.aiKey || process.env.ANTHROPIC_API_KEY || '');
+  if (!check.ok) return { docId: null, check };
+  const doc = await prisma.hrDocument.create({ data: { employeeId, kind, mime: f.mime, data: f.data, check: JSON.stringify(check) } });
+  return { docId: doc.id, check };
 }
 
 async function handleStaff(emp: { id: string; name: string; dutyIn: string; dutyOut: string; language: string }, m: InMsg) {
@@ -314,9 +359,18 @@ async function handleStaff(emp: { id: string; name: string; dutyIn: string; duty
     case 'idback':
     case 'cheque': {
       if (!isPhoto) return sendText(m.from, `${p.photoNeeded}\n\n${p[kyc.step]}`, emp.name, emp.id);
-      const docId = await saveDoc(s, emp.id, kyc.step, m);
-      const next = ({ selfie: 'id', id: 'idback', idback: 'cheque', cheque: 'rules' } as const)[kyc.step];
-      const field = ({ selfie: 'selfieDocId', id: 'idDocId', idback: 'idBackDocId', cheque: 'chequeDocId' } as const)[kyc.step];
+      const step = kyc.step as KycKind;
+      const { docId, check } = await checkAndSaveDoc(s, emp.id, step, m);
+      if (!docId) {
+        // Not accepted: say why, ask for the same photo again (as many times as needed).
+        const tries = await prisma.hrWaMessage.count({
+          where: { employeeId: emp.id, direction: 'out', body: { startsWith: '❌' }, createdAt: { gt: new Date(Date.now() - 6 * 3600e3) } },
+        });
+        const help = tries >= 2 && contact ? `\n\n${HELP_AFTER[lang]}: ${contact}` : '';
+        return sendText(m.from, `${REJECT[lang][check.reason ?? 'other']}\n${SEND_AGAIN[lang]}\n\n${p[step]}${help}`, emp.name, emp.id);
+      }
+      const next = ({ selfie: 'id', id: 'idback', idback: 'cheque', cheque: 'rules' } as const)[step];
+      const field = ({ selfie: 'selfieDocId', id: 'idDocId', idback: 'idBackDocId', cheque: 'chequeDocId' } as const)[step];
       await prisma.hrKyc.update({ where: { employeeId: emp.id }, data: { step: next, [field]: docId } });
       if (next === 'rules') {
         await sendText(m.from, p.rules, emp.name, emp.id);
@@ -459,6 +513,7 @@ const publicView = (s: WaSettings) => ({
   wabaId: s.wabaId,
   hasAccessToken: !!s.accessToken,
   hasAppSecret: !!s.appSecret,
+  hasAiKey: !!(s.aiKey || process.env.ANTHROPIC_API_KEY),
   verifyToken: s.verifyToken,
   graphVersion: s.graphVersion,
   templateInvite: s.templateInvite,
@@ -480,6 +535,7 @@ hrWhatsappRouter.put(
         // blank = keep. Meta tokens are long (100+ chars); a short value is
         // almost always a browser auto-filling the admin password here.
         accessToken: z.string().max(2000).refine((v) => v === '' || v.trim().length >= 60, 'That is not a Meta access token (too short)').optional(),
+        aiKey: z.string().max(300).refine((v) => v === '' || /^sk-ant-/.test(v.trim()), 'That does not look like a Claude API key (starts with sk-ant-)').optional(), // blank = keep
         appSecret: z.string().max(200).refine((v) => v === '' || /^[a-f0-9]{32}$/i.test(v.trim()), 'App secret should be 32 letters/digits from Meta App settings → Basic').optional(), // blank = keep
         graphVersion: z.string().regex(/^v\d+\.\d+$/).optional(),
         templateInvite: z.string().max(60).optional(),
@@ -494,12 +550,13 @@ hrWhatsappRouter.put(
       .safeParse(req.body);
     if (!p.success) return fail(res, 400, `${p.error.issues[0].path.join('.')}: ${p.error.issues[0].message}`);
     const cur = await getWa();
-    const { accessToken, appSecret, owners, ...rest } = p.data;
+    const { accessToken, appSecret, aiKey, owners, ...rest } = p.data;
     const next: WaSettings = {
       ...cur,
       ...rest,
       ...(accessToken ? { accessToken: accessToken.trim() } : {}),
       ...(appSecret ? { appSecret: appSecret.trim() } : {}),
+      ...(aiKey ? { aiKey: aiKey.trim() } : {}),
       ...(owners ? { owners: owners.map((o) => ({ ...o, mobile: mobile10(o.mobile) })).filter((o) => o.mobile) } : {}),
     };
     await saveWa(next);
@@ -546,6 +603,19 @@ hrWhatsappRouter.get(
       prisma.hrKyc.findMany(),
     ]);
     const by = new Map(kyc.map((k) => [k.employeeId, k]));
+    const docIds = kyc.flatMap((k) => [k.selfieDocId, k.idDocId, k.idBackDocId, k.chequeDocId]).filter((x): x is string => !!x);
+    const checks = new Map(
+      (await prisma.hrDocument.findMany({ where: { id: { in: docIds } }, select: { id: true, check: true } })).map((d) => {
+        let c: unknown = null;
+        try {
+          c = d.check ? JSON.parse(d.check) : null;
+        } catch {
+          /* none */
+        }
+        return [d.id, c];
+      })
+    );
+    const chk = (id: string | null | undefined) => (id ? checks.get(id) ?? null : null);
     return ok(
       res,
       emps.map((e) => {
@@ -563,6 +633,7 @@ hrWhatsappRouter.get(
           selfieDocId: k?.selfieDocId ?? null,
           idDocId: k?.idDocId ?? null,
           idBackDocId: k?.idBackDocId ?? null,
+          checks: { selfie: chk(k?.selfieDocId), id: chk(k?.idDocId), idback: chk(k?.idBackDocId), cheque: chk(k?.chequeDocId) },
           chequeDocId: k?.chequeDocId ?? null,
           rulesAcceptedAt: k?.rulesAcceptedAt ?? null,
           verifiedAt: k?.verifiedAt ?? null,
@@ -716,6 +787,20 @@ hrWhatsappRouter.post(
       }
     }
     out.push({ step: 'App secret', ok: !!s.appSecret, detail: s.appSecret ? 'Saved' : 'Not saved yet' });
+    {
+      const key = s.aiKey || process.env.ANTHROPIC_API_KEY || '';
+      if (!key) out.push({ step: 'AI photo check (KYC)', ok: false, detail: 'Off: add a Claude API key above, or photos are accepted unchecked' });
+      else {
+        // A real test: a tiny blank image must come back checked (and rejected as no face).
+        const blank = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAS0lEQVR42u3PMQ0AAAwDoPo33UrYvQQckD4XAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAYHLAMpT0sIcNbcEAAAAAElFTkSuQmCC', 'base64');
+        const t = await checkKycPhoto('selfie', blank, 'image/png', key);
+        out.push({
+          step: 'AI photo check (KYC)',
+          ok: t.checked,
+          detail: t.checked ? 'On and working: every KYC photo is checked before it is accepted' : `Key is set but the check failed: ${t.seen}`,
+        });
+      }
+    }
     const row = await prisma.setting.findUnique({ where: { key: DIAG_KEY } });
     let d: Diag = {};
     try {

@@ -781,6 +781,7 @@ model HrDocument {
   kind       String // selfie | id | cheque
   mime       String
   data       Bytes
+  check      String? // JSON: AI photo check result (what it shows, bank details read)
   createdAt  DateTime @default(now())
 
   @@index([employeeId])

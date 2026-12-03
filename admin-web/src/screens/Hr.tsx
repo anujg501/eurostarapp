@@ -878,6 +878,7 @@ interface KycRow {
   language: string | null;
   selfieDocId: string | null;
   idDocId: string | null;
+  idBackDocId: string | null;
   chequeDocId: string | null;
   rulesAcceptedAt: string | null;
   verifiedAt: string | null;
@@ -886,7 +887,8 @@ const STEP_LABEL: Record<string, string> = {
   'not started': 'Not started',
   lang: 'Choosing language',
   selfie: 'Waiting: photo',
-  id: 'Waiting: Aadhaar/PAN',
+  id: 'Waiting: Aadhaar front',
+  idback: 'Waiting: Aadhaar back',
   cheque: 'Waiting: cheque',
   rules: 'Waiting: I ACCEPT',
   done: 'Complete',
@@ -994,11 +996,14 @@ function Kyc() {
                   </td>
                   <td>{r.name}</td>
                   <td>{r.mobile || <span className="ad-tag">no mobile</span>}</td>
-                  <td>{STEP_LABEL[r.step] ?? r.step}</td>
+                  <td>
+                    {STEP_LABEL[r.step] ?? r.step}
+                    {r.step === 'done' && !r.idBackDocId && <span className="ad-tag" style={{ marginLeft: 6 }}>Aadhaar back missing</span>}
+                  </td>
                   <td>{r.rulesAcceptedAt ? new Date(r.rulesAcceptedAt).toLocaleString('en-IN') : ''}</td>
                   <td>{r.verifiedAt ? '✅' : ''}</td>
                   <td>
-                    {(r.selfieDocId || r.idDocId || r.chequeDocId) && (
+                    {(r.selfieDocId || r.idDocId || r.idBackDocId || r.chequeDocId) && (
                       <button
                         className="ad-btn ad-btn-ghost ad-btn-sm"
                         onClick={() => {
@@ -1016,7 +1021,8 @@ function Kyc() {
                     <td colSpan={7}>
                       <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'flex-start', padding: '8px 0' }}>
                         <DocImg id={r.selfieDocId} label="Photo" />
-                        <DocImg id={r.idDocId} label="Aadhaar / PAN" />
+                        <DocImg id={r.idDocId} label="Aadhaar front" />
+                        <DocImg id={r.idBackDocId} label="Aadhaar back" />
                         <DocImg id={r.chequeDocId} label="Cheque" />
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                           <b>Bank details (copy from the cheque)</b>

@@ -761,10 +761,11 @@ model HrPayrollRun {
 // One row per staff member: where they are in the WhatsApp onboarding.
 model HrKyc {
   employeeId      String    @id
-  step            String    @default("lang") // lang | selfie | id | cheque | rules | done
+  step            String    @default("lang") // lang | selfie | id | idback | cheque | rules | done
   language        String? // en | hi | mr
   selfieDocId     String?
-  idDocId         String?
+  idDocId         String? // Aadhaar front (or PAN)
+  idBackDocId     String? // Aadhaar back
   chequeDocId     String?
   rulesAcceptedAt DateTime?
   rulesText       String? // exact text they accepted

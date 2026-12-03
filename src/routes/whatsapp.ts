@@ -160,31 +160,34 @@ const LANG_MENU =
 
 const P: Record<Lang, Record<string, string>> = {
   en: {
-    selfie: 'Step 1 of 4: please send a *photo of yourself* (a selfie is fine).',
-    id: 'Step 2 of 4: please send a photo of your *Aadhaar card* or *PAN card*.',
-    cheque: 'Step 3 of 4: please send a photo of a *cheque* or your *passbook first page* (we read your bank details from it).',
+    selfie: 'Step 1 of 5: please send a *photo of yourself* (a selfie is fine).',
+    id: 'Step 2 of 5: please send a photo of the *FRONT* of your *Aadhaar card*.',
+    idback: 'Step 3 of 5: now send a photo of the *BACK* of your *Aadhaar card*.',
+    cheque: 'Step 4 of 5: please send a photo of a *cheque* or your *passbook first page* (we read your bank details from it).',
     photoNeeded: 'Please send it as a *photo*.',
-    rules: 'Step 4 of 4: please read the rules below and reply *I ACCEPT*.',
+    rules: 'Step 5 of 5: please read the rules below and reply *I ACCEPT*.',
     acceptNeeded: 'Please reply *I ACCEPT* to accept the rules.',
     done: '✅ Thank you! Your registration is complete. HR will check your documents.',
     after: 'Thank you. For any salary question please call Anuj sir',
   },
   hi: {
-    selfie: 'स्टेप 1/4: कृपया अपनी *फ़ोटो* भेजें (सेल्फ़ी चलेगी)।',
-    id: 'स्टेप 2/4: कृपया अपने *आधार कार्ड* या *पैन कार्ड* की फ़ोटो भेजें।',
-    cheque: 'स्टेप 3/4: कृपया *चेक* या *पासबुक के पहले पेज* की फ़ोटो भेजें (बैंक डिटेल उसी से ली जाएगी)।',
+    selfie: 'स्टेप 1/5: कृपया अपनी *फ़ोटो* भेजें (सेल्फ़ी चलेगी)।',
+    id: 'स्टेप 2/5: कृपया अपने *आधार कार्ड* के *आगे (FRONT)* की फ़ोटो भेजें।',
+    idback: 'स्टेप 3/5: अब *आधार कार्ड* के *पीछे (BACK)* की फ़ोटो भेजें।',
+    cheque: 'स्टेप 4/5: कृपया *चेक* या *पासबुक के पहले पेज* की फ़ोटो भेजें (बैंक डिटेल उसी से ली जाएगी)।',
     photoNeeded: 'कृपया इसे *फ़ोटो* के रूप में भेजें।',
-    rules: 'स्टेप 4/4: कृपया नीचे दिए नियम पढ़ें और *I ACCEPT* लिखकर जवाब दें।',
+    rules: 'स्टेप 5/5: कृपया नीचे दिए नियम पढ़ें और *I ACCEPT* लिखकर जवाब दें।',
     acceptNeeded: 'नियम मानने के लिए कृपया *I ACCEPT* लिखें।',
     done: '✅ धन्यवाद! आपका रजिस्ट्रेशन पूरा हुआ। HR आपके डॉक्यूमेंट चेक करेगा।',
     after: 'धन्यवाद। सैलरी से जुड़े सवाल के लिए अनुज सर को कॉल करें',
   },
   mr: {
-    selfie: 'स्टेप 1/4: कृपया तुमचा *फोटो* पाठवा (सेल्फी चालेल).',
-    id: 'स्टेप 2/4: कृपया तुमच्या *आधार कार्ड* किंवा *पॅन कार्ड*चा फोटो पाठवा.',
-    cheque: 'स्टेप 3/4: कृपया *चेक* किंवा *पासबुकच्या पहिल्या पानाचा* फोटो पाठवा (बँक तपशील त्यातून घेतला जाईल).',
+    selfie: 'स्टेप 1/5: कृपया तुमचा *फोटो* पाठवा (सेल्फी चालेल).',
+    id: 'स्टेप 2/5: कृपया तुमच्या *आधार कार्ड*च्या *पुढच्या बाजूचा (FRONT)* फोटो पाठवा.',
+    idback: 'स्टेप 3/5: आता *आधार कार्ड*च्या *मागच्या बाजूचा (BACK)* फोटो पाठवा.',
+    cheque: 'स्टेप 4/5: कृपया *चेक* किंवा *पासबुकच्या पहिल्या पानाचा* फोटो पाठवा (बँक तपशील त्यातून घेतला जाईल).',
     photoNeeded: 'कृपया हे *फोटो* म्हणून पाठवा.',
-    rules: 'स्टेप 4/4: कृपया खालील नियम वाचा आणि *I ACCEPT* असे उत्तर द्या.',
+    rules: 'स्टेप 5/5: कृपया खालील नियम वाचा आणि *I ACCEPT* असे उत्तर द्या.',
     acceptNeeded: 'नियम स्वीकारण्यासाठी कृपया *I ACCEPT* असे लिहा.',
     done: '✅ धन्यवाद! तुमची नोंदणी पूर्ण झाली. HR तुमची कागदपत्रे तपासेल.',
     after: 'धन्यवाद. पगाराबद्दल काही प्रश्न असल्यास अनुज सरांना कॉल करा',
@@ -308,14 +311,13 @@ async function handleStaff(emp: { id: string; name: string; dutyIn: string; duty
     }
     case 'selfie':
     case 'id':
+    case 'idback':
     case 'cheque': {
       if (!isPhoto) return sendText(m.from, `${p.photoNeeded}\n\n${p[kyc.step]}`, emp.name, emp.id);
       const docId = await saveDoc(s, emp.id, kyc.step, m);
-      const next = kyc.step === 'selfie' ? 'id' : kyc.step === 'id' ? 'cheque' : 'rules';
-      await prisma.hrKyc.update({
-        where: { employeeId: emp.id },
-        data: { step: next, ...(kyc.step === 'selfie' ? { selfieDocId: docId } : kyc.step === 'id' ? { idDocId: docId } : { chequeDocId: docId }) },
-      });
+      const next = ({ selfie: 'id', id: 'idback', idback: 'cheque', cheque: 'rules' } as const)[kyc.step];
+      const field = ({ selfie: 'selfieDocId', id: 'idDocId', idback: 'idBackDocId', cheque: 'chequeDocId' } as const)[kyc.step];
+      await prisma.hrKyc.update({ where: { employeeId: emp.id }, data: { step: next, [field]: docId } });
       if (next === 'rules') {
         await sendText(m.from, p.rules, emp.name, emp.id);
         return sendText(m.from, rulesText(lang, emp.dutyIn, emp.dutyOut, contact), emp.name, emp.id);
@@ -560,6 +562,7 @@ hrWhatsappRouter.get(
           language: k?.language ?? null,
           selfieDocId: k?.selfieDocId ?? null,
           idDocId: k?.idDocId ?? null,
+          idBackDocId: k?.idBackDocId ?? null,
           chequeDocId: k?.chequeDocId ?? null,
           rulesAcceptedAt: k?.rulesAcceptedAt ?? null,
           verifiedAt: k?.verifiedAt ?? null,

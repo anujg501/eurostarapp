@@ -33,7 +33,7 @@ const WHAT: Record<KycKind, string> = {
   idback:
     'the BACK side of an Indian Aadhaar card (it has the address and usually a QR code). Reject the FRONT side (photo, date of birth) as wrong_document.',
   cheque:
-    'a bank cheque (or cancelled cheque), or the first page of a bank passbook, showing the account holder name, account number and IFSC code. Reject Aadhaar/PAN cards or anything else as wrong_document. Read the account number and IFSC exactly, digit by digit.',
+    'EITHER a bank cheque (or cancelled cheque) OR the first page / details page of a bank passbook. Both are equally acceptable - many staff have no cheque book. Accept it if the account holder name and the account number are clearly readable; the IFSC code is often printed on the passbook but older passbooks may not show it - if it is missing, still accept (ok = true) and return ifsc as null. Reject Aadhaar/PAN cards, passbook pages with only transactions and no account details, or anything else as wrong_document. Read the account number and IFSC exactly, digit by digit; ignore handwriting and stamps when reading numbers unless they are the only source.',
 };
 
 const SCHEMA = {

@@ -898,7 +898,7 @@ const STEP_LABEL: Record<string, string> = {
   selfie: 'Waiting: photo',
   id: 'Waiting: Aadhaar front',
   idback: 'Waiting: Aadhaar back',
-  cheque: 'Waiting: cheque',
+  cheque: 'Waiting: cheque / passbook',
   rules: 'Waiting: I ACCEPT',
   done: 'Complete',
 };
@@ -1090,12 +1090,12 @@ function Kyc() {
                         <DocImg id={r.selfieDocId} label="Photo" check={r.checks?.selfie} />
                         <DocImg id={r.idDocId} label="Aadhaar front" check={r.checks?.id} />
                         <DocImg id={r.idBackDocId} label="Aadhaar back" check={r.checks?.idback} />
-                        <DocImg id={r.chequeDocId} label="Cheque" check={r.checks?.cheque} />
+                        <DocImg id={r.chequeDocId} label="Cheque / passbook" check={r.checks?.cheque} />
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                          <b>Bank details (check against the cheque)</b>
+                          <b>Bank details (check against the cheque / passbook)</b>
                           {r.checks?.cheque?.bank && (
                             <div className="ad-hint" style={{ margin: 0 }}>
-                              Read from cheque: {r.checks.cheque.bank.holder ?? '?'} · {r.checks.cheque.bank.account ?? '?'} · {r.checks.cheque.bank.ifsc ?? '?'}
+                              Read from photo: {r.checks.cheque.bank.holder ?? '?'} · {r.checks.cheque.bank.account ?? '?'} · {r.checks.cheque.bank.ifsc ?? 'IFSC not printed, enter it from the branch'}
                               {r.checks.cheque.bank.bankName ? ` (${r.checks.cheque.bank.bankName})` : ''}
                               <button
                                 className="ad-btn ad-btn-ghost ad-btn-sm"

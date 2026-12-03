@@ -1054,7 +1054,7 @@ function Kyc() {
                   </td>
                   <td>{r.rulesAcceptedAt ? new Date(r.rulesAcceptedAt).toLocaleString('en-IN') : ''}</td>
                   <td>{r.verifiedAt ? '✅' : ''}</td>
-                  <td>
+                  <td style={{ whiteSpace: 'nowrap' }}>
                     {(r.selfieDocId || r.idDocId || r.idBackDocId || r.chequeDocId) && (
                       <button
                         className="ad-btn ad-btn-ghost ad-btn-sm"
@@ -1064,6 +1064,21 @@ function Kyc() {
                         }}
                       >
                         {open === r.employeeId ? 'Close' : 'Review'}
+                      </button>
+                    )}
+                    {r.step !== 'not started' && (
+                      <button
+                        className="ad-btn ad-btn-ghost ad-btn-sm ad-danger"
+                        style={{ marginLeft: 6 }}
+                        onClick={() =>
+                          confirm(`Delete ALL KYC data of ${r.name} (photos, rules acceptance)? They will start fresh when they message HR.`) &&
+                          run(async () => {
+                            await api.del(`/hr/whatsapp/kyc/${r.employeeId}`);
+                            if (open === r.employeeId) setOpen('');
+                          })
+                        }
+                      >
+                        Delete
                       </button>
                     )}
                   </td>

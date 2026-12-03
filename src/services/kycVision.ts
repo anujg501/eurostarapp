@@ -42,9 +42,9 @@ const SCHEMA = {
     ok: { type: 'boolean', description: 'true only if this is the requested document and every important detail is clearly readable' },
     seen: { type: 'string', description: 'what the photo actually shows, in at most 8 words' },
     reason: {
-      type: ['string', 'null'],
-      enum: ['wrong_document', 'not_a_document', 'blurry', 'cut_off', 'too_dark', 'glare', 'no_face', 'other', null],
-      description: 'null when ok is true; otherwise the main problem',
+      type: 'string',
+      enum: ['none', 'wrong_document', 'not_a_document', 'blurry', 'cut_off', 'too_dark', 'glare', 'no_face', 'other'],
+      description: '"none" when ok is true; otherwise the main problem',
     },
     name_on_document: { type: ['string', 'null'], description: 'the person name printed on the document, if any' },
     account_holder: { type: ['string', 'null'], description: 'cheque/passbook only: account holder name' },
@@ -95,7 +95,7 @@ export async function checkKycPhoto(kind: KycKind, data: Buffer, mime: string, a
       ok: !!j.ok,
       checked: true,
       seen: String(j.seen ?? '').slice(0, 120),
-      reason: j.ok ? null : ((j.reason as RejectReason) ?? 'other'),
+      reason: j.ok ? null : j.reason && j.reason !== 'none' ? (j.reason as RejectReason) : 'other',
       nameOnDocument: clean(j.name_on_document),
       bank:
         kind === 'cheque'

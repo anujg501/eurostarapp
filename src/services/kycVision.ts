@@ -15,6 +15,8 @@ export type RejectReason =
   | 'no_face' // selfie without a clear face
   | 'other';
 
+const REASONS = ['wrong_document', 'not_a_document', 'blurry', 'cut_off', 'too_dark', 'glare', 'no_face', 'other'] as const;
+
 export interface KycCheck {
   ok: boolean;
   checked: boolean; // false = AI not available; accepted for manual review
@@ -43,8 +45,7 @@ const SCHEMA = {
     seen: { type: 'string', description: 'what the photo actually shows, in at most 8 words' },
     reason: {
       type: 'string',
-      enum: ['none', 'wrong_document', 'not_a_document', 'blurry', 'cut_off', 'too_dark', 'glare', 'no_face', 'other'],
-      description: '"none" when ok is true; otherwise the main problem',
+      description: 'one of: none, wrong_document, not_a_document, blurry, cut_off, too_dark, glare, no_face, other ("none" when ok is true)',
     },
     name_on_document: { type: ['string', 'null'], description: 'the person name printed on the document, if any' },
     account_holder: { type: ['string', 'null'], description: 'cheque/passbook only: account holder name' },
@@ -95,7 +96,7 @@ export async function checkKycPhoto(kind: KycKind, data: Buffer, mime: string, a
       ok: !!j.ok,
       checked: true,
       seen: String(j.seen ?? '').slice(0, 120),
-      reason: j.ok ? null : j.reason && j.reason !== 'none' ? (j.reason as RejectReason) : 'other',
+      reason: j.ok ? null : (REASONS as readonly string[]).includes(j.reason) ? (j.reason as RejectReason) : 'other',
       nameOnDocument: clean(j.name_on_document),
       bank:
         kind === 'cheque'
@@ -105,6 +106,6 @@ export async function checkKycPhoto(kind: KycKind, data: Buffer, mime: string, a
   } catch (e) {
     console.error('[kyc-vision]', e instanceof Anthropic.APIError ? `${e.status} ${e.message}` : (e as Error).message);
     const msg = e instanceof Anthropic.APIError ? `${e.status} ${e.message}` : (e as Error).message;
-    return UNCHECKED(`not checked (AI error: ${msg.slice(0, 160)})`);
+    return UNCHECKED(`not checked (AI error: ${msg.slice(0, 300)})`);
   }
 }

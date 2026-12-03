@@ -1126,6 +1126,18 @@ function Kyc() {
                             >
                               Ask again
                             </button>
+                            <button
+                              className="ad-btn ad-btn-ghost ad-danger"
+                              onClick={() =>
+                                confirm(`Delete ALL KYC data of ${r.name} (photos, rules acceptance)? They will start fresh when they message HR.`) &&
+                                run(async () => {
+                                  await api.del(`/hr/whatsapp/kyc/${r.employeeId}`);
+                                  setOpen('');
+                                })
+                              }
+                            >
+                              🗑 Delete &amp; start fresh
+                            </button>
                           </div>
                         </div>
                       </div>

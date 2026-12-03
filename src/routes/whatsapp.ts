@@ -662,6 +662,17 @@ hrWhatsappRouter.post(
   })
 );
 
+// Delete someone's KYC completely (photos, acceptance) so they start fresh.
+hrWhatsappRouter.delete(
+  '/kyc/:employeeId',
+  asyncHandler(async (req, res) => {
+    const id = req.params.employeeId;
+    const docs = await prisma.hrDocument.deleteMany({ where: { employeeId: id } });
+    await prisma.hrKyc.deleteMany({ where: { employeeId: id } });
+    return ok(res, { ok: true, photosDeleted: docs.count });
+  })
+);
+
 // Restart someone's KYC (e.g. a blurred photo).
 hrWhatsappRouter.post(
   '/kyc/:employeeId/restart',

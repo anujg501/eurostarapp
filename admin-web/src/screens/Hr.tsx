@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
+import type React from 'react';
 import { api, getToken } from '../lib/api';
 
 // ---------------------------------------------------------------------------
@@ -896,6 +897,8 @@ const STEP_LABEL: Record<string, string> = {
 
 function DocImg({ id, label }: { id: string | null; label: string }) {
   const [url, setUrl] = useState('');
+  const [open, setOpen] = useState(false);
+  const [rot, setRot] = useState(0);
   useEffect(() => {
     if (!id) return;
     let u = '';
@@ -912,12 +915,47 @@ function DocImg({ id, label }: { id: string | null; label: string }) {
       if (u) URL.revokeObjectURL(u);
     };
   }, [id]);
-  if (!id) return <div className="ad-muted" style={{ width: 160, fontSize: 12 }}>{label}: —</div>;
+  const box: React.CSSProperties = { width: '100%', height: 260, borderRadius: 8, background: '#f3f1ec', border: '1px solid #e5e0d6' };
+  if (!id)
+    return (
+      <div>
+        <div className="ad-muted" style={{ fontSize: 12, marginBottom: 4 }}>{label}</div>
+        <div style={{ ...box, display: 'grid', placeItems: 'center', color: '#9a8f7d', fontSize: 13 }}>Not received</div>
+      </div>
+    );
   return (
-    <a href={url || undefined} target="_blank" rel="noreferrer" style={{ display: 'block', width: 160 }}>
-      <div className="ad-muted" style={{ fontSize: 12 }}>{label}</div>
-      {url ? <img src={url} alt={label} style={{ width: 160, height: 120, objectFit: 'cover', borderRadius: 6 }} /> : '…'}
-    </a>
+    <div>
+      <div className="ad-muted" style={{ fontSize: 12, marginBottom: 4 }}>{label} · click to enlarge</div>
+      {url ? (
+        <img
+          src={url}
+          alt={label}
+          onClick={() => setOpen(true)}
+          style={{ ...box, objectFit: 'contain', cursor: 'zoom-in', display: 'block' }}
+        />
+      ) : (
+        <div style={box} />
+      )}
+      {open && (
+        <div
+          onClick={() => setOpen(false)}
+          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.85)', zIndex: 1000, display: 'grid', placeItems: 'center' }}
+        >
+          <img
+            src={url}
+            alt={label}
+            style={{ maxWidth: '92vw', maxHeight: '86vh', objectFit: 'contain', transform: `rotate(${rot}deg)`, transition: 'transform .2s' }}
+          />
+          <div style={{ position: 'fixed', top: 16, right: 16, display: 'flex', gap: 8 }} onClick={(e) => e.stopPropagation()}>
+            <button className="ad-btn" onClick={() => setRot((r) => r - 90)}>⟲ Rotate</button>
+            <button className="ad-btn" onClick={() => setRot((r) => r + 90)}>⟳ Rotate</button>
+            <a className="ad-btn" href={url} download={`${label}.jpg`}>⬇ Download</a>
+            <button className="ad-btn ad-btn-pri" onClick={() => setOpen(false)}>✕ Close</button>
+          </div>
+          <div style={{ position: 'fixed', bottom: 16, color: '#fff', fontSize: 14 }}>{label}</div>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -1019,7 +1057,7 @@ function Kyc() {
                 {open === r.employeeId && (
                   <tr>
                     <td colSpan={7}>
-                      <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'flex-start', padding: '8px 0' }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16, alignItems: 'start', padding: '8px 0' }}>
                         <DocImg id={r.selfieDocId} label="Photo" />
                         <DocImg id={r.idDocId} label="Aadhaar front" />
                         <DocImg id={r.idBackDocId} label="Aadhaar back" />

@@ -702,6 +702,8 @@ model HrEmployee {
   dutyIn        String // "10:30"
   dutyOut       String // "20:00"
   penaltyExempt Boolean  @default(false)
+  singlePunchOk Boolean  @default(false) // one punch a day = full day (off-site staff)
+  alias         String? // other name the person is known by (e.g. on the attendance machine)
   active        Boolean  @default(true)
   machinePin    String? // User ID on the eSSL machine
   mobile        String?

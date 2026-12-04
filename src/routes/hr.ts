@@ -66,6 +66,8 @@ const employeeSchema = z.object({
   dutyIn: z.string().regex(TIME),
   dutyOut: z.string().regex(TIME),
   penaltyExempt: z.boolean().optional(),
+  singlePunchOk: z.boolean().optional(),
+  alias: z.string().max(60).nullable().optional(),
   active: z.boolean().optional(),
   machinePin: z.string().max(32).nullable().optional(),
   mobile: z.string().max(20).nullable().optional(),
@@ -331,7 +333,7 @@ async function calculate(month: string): Promise<RunResult> {
     if (!Object.keys(punches).length) warnings.push(`${e.name}: no attendance at all this month`);
     const r = computePayroll({
       month,
-      employee: { id: e.id, name: e.name, salary: e.salary, dutyIn: e.dutyIn, dutyOut: e.dutyOut, penaltyExempt: e.penaltyExempt, joinedOn: e.joinedOn },
+      employee: { id: e.id, name: e.name, salary: e.salary, dutyIn: e.dutyIn, dutyOut: e.dutyOut, penaltyExempt: e.penaltyExempt, singlePunchFullDay: e.singlePunchOk, joinedOn: e.joinedOn },
       punches,
       holidays: hol.map((h) => h.date),
       ownerLateDays: late.map((l) => l.date),

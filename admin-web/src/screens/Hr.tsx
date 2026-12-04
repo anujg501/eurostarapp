@@ -14,6 +14,8 @@ interface Employee {
   dutyIn: string;
   dutyOut: string;
   penaltyExempt: boolean;
+  singlePunchOk: boolean;
+  alias: string | null;
   active: boolean;
   machinePin: string | null;
   mobile: string | null;
@@ -515,6 +517,8 @@ const EMPTY: Omit<Employee, 'id'> = {
   dutyIn: '10:30',
   dutyOut: '19:30',
   penaltyExempt: false,
+  singlePunchOk: false,
+  alias: null,
   active: true,
   machinePin: null,
   mobile: null,
@@ -560,6 +564,7 @@ function Staff() {
       bankAccount: body.bankAccount || null,
       ifsc: body.ifsc ? body.ifsc.toUpperCase() : null,
       notes: body.notes || null,
+      alias: body.alias || null,
     };
     try {
       if (id) await api.put(`/hr/employees/${id}`, clean);
@@ -583,6 +588,8 @@ function Staff() {
         dutyIn: r.dutyIn,
         dutyOut: r.dutyOut,
         penaltyExempt: yes(r.penaltyExempt || ''),
+        singlePunchOk: yes(r.singlePunchOk || ''),
+        alias: r.alias || null,
         active: r.active ? yes(r.active) : true,
         machinePin: r.machinePin || null,
         mobile: r.mobile || null,
@@ -639,6 +646,7 @@ function Staff() {
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
             {f('code', 'Code', 'text', 80)}
             {f('name', 'Name', 'text', 200)}
+            {f('alias', 'Also known as', 'text', 140)}
             {f('salary', 'Monthly salary ₹', 'number', 120)}
             {f('dutyIn', 'Duty in (24h)', 'text', 80)}
             {f('dutyOut', 'Duty out (24h)', 'text', 80)}
@@ -662,6 +670,9 @@ function Staff() {
             <label>
               <input type="checkbox" checked={editing.penaltyExempt} onChange={(e) => setEditing({ ...editing, penaltyExempt: e.target.checked })} /> No late/early cuts
               (off-site work)
+            </label>
+            <label>
+              <input type="checkbox" checked={!!editing.singlePunchOk} onChange={(e) => setEditing({ ...editing, singlePunchOk: e.target.checked })} /> One punch a day = full day
             </label>
             <label>
               <input type="checkbox" checked={editing.active} onChange={(e) => setEditing({ ...editing, active: e.target.checked })} /> Active
@@ -699,7 +710,9 @@ function Staff() {
                 <td>{e.code}</td>
                 <td>
                   {e.name}
-                  {e.penaltyExempt && <span className="ad-tag" style={{ marginLeft: 6 }}>exempt</span>}
+                  {e.alias && <span className="ad-muted"> ({e.alias})</span>}
+                  {e.penaltyExempt && <span className="ad-tag" style={{ marginLeft: 6 }}>no late cut</span>}
+                  {e.singlePunchOk && <span className="ad-tag" style={{ marginLeft: 6 }}>1 punch = full day</span>}
                 </td>
                 <td>{inr(e.salary)}</td>
                 <td>

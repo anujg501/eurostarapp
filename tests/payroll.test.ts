@@ -193,3 +193,13 @@ test('a mid-month joiner is paid from the joining date only', () => {
   assert.equal(r.fullAttendance, true);
   assert.equal(r.net, 18000);
 });
+
+test('off-site staff: one punch a day counts as a full day', () => {
+  const r = computePayroll({
+    month: '2026-12', employee: emp({ salary: 31000, singlePunchFullDay: true }),
+    punches: month('2026-12', { '2026-12-02': ['12:15'], '2026-12-03': ['09:00'] }),
+  });
+  assert.equal(r.counts.half, 0);
+  assert.equal(r.fullAttendance, true);
+  assert.equal(r.net, 31000);
+});

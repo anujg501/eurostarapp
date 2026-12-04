@@ -12,7 +12,8 @@
 //  • Owner-late day (an owner messaged): nobody's late arrival is charged
 //    (early leaving still is). Free late allowances are not used up.
 //  • Penalty-exempt staff (off-site work): no late/early charge at all.
-//  • Only one punch that day (forgot IN or OUT): half day.
+//  • Only one punch that day (forgot IN or OUT): half day — except staff
+//    flagged singlePunchFullDay (off-site work), for whom it is a full day.
 //  • No punch: absent (unpaid). There is no paid leave.
 //  • Holidays are paid and count as days worked for the Sunday rule.
 //  • Sundays: 1 paid Sunday per 6 days (full + short days + holidays; half
@@ -58,6 +59,7 @@ export interface PayrollEmployee {
   dutyIn: string; // "10:30" (24h)
   dutyOut: string; // "20:00" (24h)
   penaltyExempt?: boolean;
+  singlePunchFullDay?: boolean; // off-site staff: one punch in a day = full day
   joinedOn?: string | null; // YYYY-MM-DD; days before this are not paid
 }
 
@@ -174,7 +176,7 @@ export function computePayroll(input: PayrollInput): PayrollResult {
           line.out = fmt(st[st.length - 1]);
           line.extraFraction = 1; // full day, whatever the hours
         } else {
-          line.extraFraction = 0.5; // forgot IN or OUT
+          line.extraFraction = e.singlePunchFullDay ? 1 : 0.5; // forgot IN or OUT
         }
       }
       days.push(line);
@@ -189,7 +191,9 @@ export function computePayroll(input: PayrollInput): PayrollResult {
     const last = times[times.length - 1];
     if (last - first < r.singlePunchWindowMin) {
       // Only one real punch (or a double-tap): forgot IN or OUT.
-      days.push({ date, kind: 'half', in: fmt(first), paidFraction: 0.5 });
+      // Off-site staff (flagged) often punch once: that counts as a full day.
+      if (e.singlePunchFullDay) days.push({ date, kind: 'full', in: fmt(first), paidFraction: 1 });
+      else days.push({ date, kind: 'half', in: fmt(first), paidFraction: 0.5 });
       continue;
     }
 

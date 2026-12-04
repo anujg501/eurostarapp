@@ -43,6 +43,7 @@ const T = {
     worked: (w: string, d: string) => `worked ${w} of ${d}`,
     cut: 'cut',
     free: (l: number, e: number) => `Free used this month: ${l} late, ${e} early (2 each allowed)`,
+    earlyWarn: '⚠️ You left a little early on these days (no cut this time). Please punch OUT only at your duty time:',
     extraHead: 'Extra pay:',
     sundayWork: 'worked on Sunday',
     holidayWork: 'worked on holiday',
@@ -69,6 +70,7 @@ const T = {
     worked: (w: string, d: string) => `${d} में से ${w} काम`,
     cut: 'कटौती',
     free: (l: number, e: number) => `इस महीने फ्री इस्तेमाल: ${l} देर, ${e} जल्दी (हर एक के 2 फ्री)`,
+    earlyWarn: '⚠️ इन दिनों आप थोड़ा जल्दी गए (इस बार कटौती नहीं)। कृपया पंच OUT सिर्फ़ अपने ड्यूटी समय पर ही करें:',
     extraHead: 'अतिरिक्त सैलरी:',
     sundayWork: 'रविवार को काम',
     holidayWork: 'छुट्टी के दिन काम',
@@ -95,6 +97,7 @@ const T = {
     worked: (w: string, d: string) => `${d} पैकी ${w} काम`,
     cut: 'कपात',
     free: (l: number, e: number) => `या महिन्यात फ्री वापरले: ${l} उशिरा, ${e} लवकर (प्रत्येकी 2 फ्री)`,
+    earlyWarn: '⚠️ या दिवशी तुम्ही थोडे लवकर गेलात (या वेळी कपात नाही). कृपया पंच OUT फक्त तुमच्या ड्युटी वेळेलाच करा:',
     extraHead: 'जादा पगार:',
     sundayWork: 'रविवारी काम',
     holidayWork: 'सुट्टीच्या दिवशी काम',
@@ -128,6 +131,13 @@ export function buildPayslip(r: PayrollResult, lang: Lang = 'en', contact = ''):
     for (const d of charged) out.push(`• ${cutLine(d, r, t)}`);
   }
   if (r.counts.freeLatesUsed || r.counts.freeEarliesUsed) out.push(t.free(r.counts.freeLatesUsed, r.counts.freeEarliesUsed));
+  // Left up to 15 min early: not cut, but they are told, with the dates.
+  const graceEarly = r.days.filter((d) => d.earlyTreatment === 'grace' && d.out);
+  if (graceEarly.length) {
+    out.push('');
+    out.push(t.earlyWarn);
+    out.push(graceEarly.map((d) => `${dd(d.date)} ${d.out}`).join(', '));
+  }
 
   const extras = r.days.filter((d) => (d.extraFraction ?? 0) > 0);
   if (extras.length) {

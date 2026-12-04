@@ -203,3 +203,15 @@ test('off-site staff: one punch a day counts as a full day', () => {
   assert.equal(r.fullAttendance, true);
   assert.equal(r.net, 31000);
 });
+
+test('leaving up to 15 min early is not cut, but the slip lists the days as a reminder', async () => {
+  const { buildPayslip } = await import('../src/services/payslip');
+  const r = computePayroll({
+    month: '2026-12', employee: emp({ salary: 31000, dutyIn: '10:30', dutyOut: '19:30' }),
+    punches: month('2026-12', { '2026-12-01': ['10:30', '19:15'], '2026-12-02': ['10:30', '19:20'] }, '10:30', '19:30'),
+  });
+  assert.equal(r.net, 31000);
+  const slip = buildPayslip(r, 'en');
+  assert.match(slip, /left a little early/);
+  assert.match(slip, /1 Dec 19:15, 2 Dec 19:20/);
+});

@@ -536,6 +536,22 @@ function Staff() {
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
   const [editing, setEditing] = useState<(Omit<Employee, 'id'> & { id?: string }) | null>(null);
+  // After adding someone (or changing a mobile), the steps outside this panel.
+  const [checklist, setChecklist] = useState<{ name: string; isNew: boolean; mobileChanged: boolean } | null>(null);
+  const [teamLine, setTeamLine] = useState('');
+  const [copied, setCopied] = useState(false);
+
+  const buildTeamLine = async (emps: Employee[]) => {
+    let owners: string[] = [];
+    try {
+      const w = await api.get<{ owners: { mobile: string }[] }>('/hr/whatsapp/settings');
+      owners = w.owners.map((o) => o.mobile);
+    } catch {
+      /* owners unavailable */
+    }
+    const nums = [...emps.filter((e) => e.active).map((e) => (e.mobile || '').replace(/\D/g, '').slice(-10)), ...owners];
+    return [...new Set(nums.filter((n) => n.length === 10))].join(',');
+  };
 
   const load = async () => {
     try {
@@ -567,10 +583,18 @@ function Staff() {
       alias: body.alias || null,
     };
     try {
+      const before = id ? (list ?? []).find((x) => x.id === id) : undefined;
       if (id) await api.put(`/hr/employees/${id}`, clean);
       else await api.post('/hr/employees', clean);
       setEditing(null);
-      await load();
+      const fresh = await api.get<Employee[]>('/hr/employees');
+      setList(fresh);
+      const mobileChanged = !id || (before?.mobile || '') !== (clean.mobile || '') || before?.active !== clean.active;
+      if (!id || mobileChanged) {
+        setTeamLine(await buildTeamLine(fresh));
+        setCopied(false);
+        setChecklist({ name: clean.name, isNew: !id, mobileChanged });
+      }
     } catch (e) {
       setErr(errMsg(e));
     }
@@ -626,6 +650,46 @@ function Staff() {
   return (
     <div>
       {err && <div className="ad-error">{err}</div>}
+      {checklist && (
+        <div className="ad-card ad-card-pad" style={{ marginBottom: 14, border: '2px solid #b45309' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <b>✅ {checklist.name} saved. {checklist.isNew ? 'Finish these steps for the new staff member:' : 'Their mobile/status changed. Update Eurostar Social:'}</b>
+            <button className="ad-btn ad-btn-ghost ad-btn-sm" onClick={() => setChecklist(null)}>Done</button>
+          </div>
+          <ol style={{ margin: '10px 0 0 18px', lineHeight: 1.7 }}>
+            <li>
+              <b>Vercel</b> (so Eurostar Social does not reply to them): copy the team list →{' '}
+              <button
+                className="ad-btn ad-btn-sm"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(teamLine);
+                  setCopied(true);
+                }}
+              >
+                {copied ? '✓ Copied' : '📋 Copy team numbers'}
+              </button>{' '}
+              → open{' '}
+              <a href="https://vercel.com/anujg501/parcel-desk/settings/environment-variables" target="_blank" rel="noreferrer">
+                parcel-desk → Environment Variables
+              </a>{' '}
+              → <b>HR_TEAM_NUMBERS → Edit</b> → paste (replace all) → Save → <b>Deployments → ⋯ → Redeploy</b>.
+            </li>
+            {checklist.isNew && (
+              <>
+                <li>
+                  <b>eSSL machine:</b> enrol their face/finger, then enter the machine's User ID here in <b>Edit → eSSL machine ID</b>.
+                </li>
+                <li>
+                  <b>KYC:</b> ask them to send <b>HR</b> on WhatsApp to 80977 39114 (photo, Aadhaar front + back, cheque/passbook, rules).
+                </li>
+                <li>
+                  <b>Joining date</b> set in Edit (pay starts from that date).
+                </li>
+              </>
+            )}
+          </ol>
+        </div>
+      )}
       {msg && <div className="ad-reveal">{msg}</div>}
       <div className="ad-card ad-card-pad" style={{ marginBottom: 14, display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
         <button className="ad-btn ad-btn-acc" onClick={() => setEditing({ ...EMPTY })}>
@@ -635,6 +699,16 @@ function Staff() {
           ⬆ Import staff CSV
           <input type="file" accept=".csv,text/csv" hidden onChange={(e) => e.target.files?.[0] && void importCsv(e.target.files[0])} />
         </label>
+        <button
+          className="ad-btn ad-btn-ghost"
+          onClick={async () => {
+            setTeamLine(await buildTeamLine(list ?? []));
+            setCopied(false);
+            setChecklist({ name: 'Team list', isNew: false, mobileChanged: true });
+          }}
+        >
+          Eurostar Social team list
+        </button>
         <span className="ad-muted">
           {(list ?? []).filter((e) => e.active).length} active · monthly salary {inr(total)}
         </span>

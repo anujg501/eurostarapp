@@ -300,12 +300,16 @@ function Payroll({ month }: { month: string }) {
               <button className="ad-btn ad-btn-ghost" disabled={busy} onClick={() => act(async () => setSlips(await api.get<Slip[]>(`/hr/payroll/${month}/slips`)))}>
                 Salary slips
               </button>
-              {locked && (
+              {(
                 <button
                   className="ad-btn ad-btn-acc"
                   disabled={busy}
                   onClick={() =>
-                    confirm(`Send ${month} salary slips to all staff on WhatsApp?`) &&
+                    confirm(
+                      locked
+                        ? `Send ${month} salary slips to all staff on WhatsApp?`
+                        : `Send ${month} salary slips to all staff on WhatsApp now?\n\nThe month stays open: if someone reports a mistake, correct the attendance, Recalculate (and send again), then Approve & lock and pay.`
+                    ) &&
                     act(async () => {
                       const r = await api.post<{ name: string; ok: boolean; error?: string }[]>(`/hr/payroll/${month}/send-slips`);
                       const bad = r.filter((x) => !x.ok);

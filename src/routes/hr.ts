@@ -499,7 +499,8 @@ hrRouter.post(
   asyncHandler(async (req, res) => {
     const run = await loadRun(req.params.month);
     if (!run) return fail(res, 404, 'Calculate the payroll first');
-    if (run.status !== 'locked') return fail(res, 409, 'Approve & lock the month before sending slips');
+    // Slips go out while the month is still a draft: staff can raise problems,
+    // the owner corrects and recalculates, then locks and pays.
     const s = await getSettings();
     const emps = new Map((await prisma.hrEmployee.findMany()).map((e) => [e.code, e]));
     const slips = run.lines
